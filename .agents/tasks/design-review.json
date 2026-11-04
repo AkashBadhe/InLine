@@ -1,0 +1,26 @@
+{
+  "verdict": "CHANGES_REQUESTED",
+  "findings": [
+    {"id": 1, "severity": "MEDIUM", "title": "Dashboard offers skip on waiting entries but state machine has no waiting->skipped; per-row call ambiguous"},
+    {"id": 2, "severity": "MEDIUM", "title": "Root-level scripts import packages that do not resolve with shamefully-hoist=false"},
+    {"id": 3, "severity": "MEDIUM", "title": "Required raw SQL has no permitted home; JobQueue lacks cancel-by-entry; filter missing from allow-list"},
+    {"id": 4, "severity": "MEDIUM", "title": "Job reaper can fail forever on the pending dedupe unique index"},
+    {"id": 5, "severity": "MEDIUM", "title": "Queue hard delete fails on RESTRICT FKs from services, resources and counters"},
+    {"id": 6, "severity": "MEDIUM", "title": "Customer-visible fields undefined or contradictory (state closed vs 404, nowServing, estimatedWaitMinutes, busyWith)"},
+    {"id": 7, "severity": "MEDIUM", "title": "Entry tokens leak into pino-http and nginx access logs, contradicting the never-logged invariant"},
+    {"id": 8, "severity": "MEDIUM", "title": "docker-compose api environment omits variables required at boot"},
+    {"id": 9, "severity": "NIT", "title": "Refresh retry timing after grace-window 401"},
+    {"id": 10, "severity": "NIT", "title": "@angular/service-worker version not tied to installed Angular version"},
+    {"id": 11, "severity": "NIT", "title": "Web package.json test and lint scripts point at deleted targets"},
+    {"id": 12, "severity": "NIT", "title": "tsconfig.app.json edit is conditional on something the starter lacks"},
+    {"id": 13, "severity": "NIT", "title": "Production style budget will fail on dashboard components"},
+    {"id": 14, "severity": "NIT", "title": "engines.node range admits Node versions Angular 21 rejects"},
+    {"id": 15, "severity": "NIT", "title": "E2E script entry counts do not add up"},
+    {"id": 16, "severity": "NIT", "title": "QR decode check not verifiable with qrcode alone"},
+    {"id": 17, "severity": "NIT", "title": "Small validation gaps: prefix default, phone leading zero, constraint names, capacity check, business_date for never-reset"},
+    {"id": 18, "severity": "NIT", "title": "Invented hard caps on branches, queues, services and resources"},
+    {"id": 19, "severity": "NIT", "title": "Engine/analytics edge cases: archived resources capacity, called_at cleared on restore, lock ordering for entry endpoints, lastEta eviction"},
+    {"id": 20, "severity": "NIT", "title": "Dashboard i18n scope and duplicate locale lists"}
+  ],
+  "reviewDoc": "c:/akash-workspace/InLine/.agents/tasks/design-review.md"
+}
