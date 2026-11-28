@@ -1,10 +1,10 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource } from '../../database/odm';
 import { JobHandler } from '../job-handler';
 import { JobRunnerService } from '../job-runner.service';
 import { Job } from '../job.entity';
 import { JOB_TYPES } from '../job-queue';
-import { purgeExpiredRefreshTokens, purgeOldDoneJobs } from '../maintenance.sql';
+import { purgeExpiredRefreshTokens, purgeOldDoneJobs } from '../maintenance.queries';
 
 @Injectable()
 export class MaintenanceCleanupHandler implements JobHandler, OnModuleInit {

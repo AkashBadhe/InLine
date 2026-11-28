@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DataSource } from 'typeorm';
+import { DataSource } from '../database/odm';
 import * as bcrypt from 'bcrypt';
 import { User, UserRole } from './user.entity';
 import { CreateStaffDto, UpdateStaffDto } from './dto/staff.dto';

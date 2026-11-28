@@ -32,9 +32,12 @@ describe('notifications', () => {
     send.mockReset();
   });
 
-  const due = () => t.ds.query(`UPDATE job SET run_at = now() WHERE status = 'pending'`);
-  const notifications = (tenantId = s.tenantId) =>
-    t.ds.query(`SELECT type, channel, sequence, status, attempts, last_error FROM notification WHERE tenant_id = $1 ORDER BY created_at, channel`, [tenantId]);
+  const col = (name: string) => t.ds.collection(name);
+  const due = () => col('job').updateMany({ status: 'pending' }, { $set: { runAt: new Date() } });
+  const pick = (r: any) => ({ type: r.type, channel: r.channel, sequence: r.sequence, status: r.status, attempts: r.attempts, last_error: r.lastError });
+  const notifications = async (tenantId = s.tenantId) =>
+    (await col('notification').find({ tenantId }).sort({ createdAt: 1, channel: 1 }).toArray()).map(pick);
+  const entryIdsOf = async (queueId: string) => (await col('queue_entry').find({ queueId }, { projection: { _id: 1 } }).toArray()).map((e) => e._id);
 
   it('a failing-twice-then-ok channel ends sent with attempts=3', async () => {
     const spy = jest
@@ -65,7 +68,7 @@ describe('notifications', () => {
     const joined = (await notifications()).filter((r: any) => r.type === 'joined').pop();
     expect(joined.status).toBe('failed');
     expect(joined.attempts).toBe(5);
-    expect((await t.ds.query(`SELECT status FROM job WHERE type = 'notification.deliver' AND status = 'dead'`)).length).toBeGreaterThan(0);
+    expect(await col('job').countDocuments({ type: 'notification.deliver', status: 'dead' })).toBeGreaterThan(0);
   });
 
   it('the same (entry, type, channel, sequence) is sent once', async () => {
@@ -74,18 +77,19 @@ describe('notifications', () => {
     await publicJoin(t, f.queue.slug);
     await publicJoin(t, f.queue.slug);
     const first = (await t.http().get(`/api/queues/${f.queue.id}/entries`).set(auth(s))).body.data.items[0];
-    const entry = (await t.ds.query(`SELECT * FROM queue_entry WHERE id = $1`, [first.id]))[0];
-    const asEntity = { id: entry.id, tenantId: entry.tenant_id, name: entry.name, phone: null, email: null, locale: 'en', displayCode: entry.display_code };
+    const entry: any = await col('queue_entry').findOne({ _id: first.id });
+    const asEntity = { id: entry._id, tenantId: entry.tenantId, name: entry.name, phone: null, email: null, locale: 'en', displayCode: entry.displayCode };
     const svc = t.app.get(NotificationService);
     await svc.enqueue(undefined, asEntity as any, 'ready', 7);
     await svc.enqueue(undefined, asEntity as any, 'ready', 7);
     await svc.enqueue(undefined, asEntity as any, 'ready', 8); // a recall gets a new sequence
-    const rows = await t.ds.query(`SELECT sequence FROM notification WHERE entry_id = $1 AND type = 'ready' AND channel = 'console'`, [first.id]);
+    const rows = await col('notification').find({ entryId: first.id, type: 'ready', channel: 'console' }).toArray();
     expect(rows.map((r: any) => r.sequence).sort()).toEqual([7, 8]);
     await due();
     await runner.tick();
     // ready notifications are stale (entry is waiting): skipped, never sent
-    expect((await t.ds.query(`SELECT status, last_error FROM notification WHERE entry_id = $1 AND type = 'ready'`, [first.id])).every((r: any) => r.status === 'skipped' && r.last_error === 'stale')).toBe(true);
+    const ready = await col('notification').find({ entryId: first.id, type: 'ready' }).toArray();
+    expect(ready.every((r: any) => r.status === 'skipped' && r.lastError === 'stale')).toBe(true);
     void spy;
   });
 
@@ -128,11 +132,9 @@ describe('notifications', () => {
     const evaluation = t.app.get(QueueEvaluationService);
     await evaluation.evaluate(s.tenantId, f.queue.id);
     await evaluation.evaluate(s.tenantId, f.queue.id);
-    const rows = await t.ds.query(
-      `SELECT e.name FROM notification n JOIN queue_entry e ON e.id = n.entry_id WHERE n.type = 'approaching' AND n.entry_id IN (SELECT id FROM queue_entry WHERE queue_id = $1)`,
-      [f.queue.id],
-    );
-    expect(rows.map((r: any) => r.name)).toEqual(['B']);
+    const approaching = await col('notification').find({ type: 'approaching', entryId: { $in: await entryIdsOf(f.queue.id) } }).toArray();
+    const names = await Promise.all(approaching.map(async (n: any) => (await col('queue_entry').findOne({ _id: n.entryId }))!.name));
+    expect(names).toEqual(['B']);
     for (let i = 0; i < 4; i++) {
       await due();
       await runner.tick();
@@ -164,9 +166,9 @@ describe('notifications', () => {
       await due();
       await runner.tick();
     }
-    const wp = (await t.ds.query(`SELECT status, last_error FROM notification WHERE channel = 'web-push' AND entry_id = (SELECT id FROM queue_entry WHERE queue_id = $1)`, [f.queue.id]))[0];
-    expect(wp).toMatchObject({ status: 'failed', last_error: 'subscription_gone' });
-    expect(await t.ds.query(`SELECT 1 FROM push_subscription WHERE tenant_id = $1 AND endpoint LIKE '%/one'`, [s.tenantId])).toEqual([]);
+    const wp: any = await col('notification').findOne({ channel: 'web-push', entryId: { $in: await entryIdsOf(f.queue.id) } });
+    expect(wp).toMatchObject({ status: 'failed', lastError: 'subscription_gone' });
+    expect(await col('push_subscription').countDocuments({ tenantId: s.tenantId, endpoint: /\/one$/ })).toBe(0);
 
     send.mockResolvedValue({ statusCode: 201 });
     const called = (await t.http().post(`/api/queues/${f.queue.id}/call-next`).set(auth(s))).body.data;
@@ -175,7 +177,7 @@ describe('notifications', () => {
       await due();
       await runner.tick();
     }
-    const ready = (await t.ds.query(`SELECT status FROM notification WHERE channel = 'web-push' AND type = 'ready' AND entry_id = $1`, [called.id]))[0];
+    const ready: any = await col('notification').findOne({ channel: 'web-push', type: 'ready', entryId: called.id });
     expect(ready.status).toBe('sent');
     const [, payload] = send.mock.calls[send.mock.calls.length - 1];
     const body = JSON.parse(payload);
@@ -193,10 +195,11 @@ describe('notifications', () => {
         .send({ endpoint: `https://fcm.googleapis.com/fcm/send/sub${n}`, keys: { p256dh: 'k', auth: 'a' } })
         .expect(200);
     }
-    const rows = await t.ds.query(`SELECT endpoint FROM push_subscription WHERE entry_id = (SELECT id FROM queue_entry WHERE queue_id = $1)`, [f.queue.id]);
+    const rows = await col('push_subscription').find({ entryId: { $in: await entryIdsOf(f.queue.id) } }).toArray();
     expect(rows.map((r: any) => r.endpoint).sort()).toEqual(['https://fcm.googleapis.com/fcm/send/sub2', 'https://fcm.googleapis.com/fcm/send/sub3', 'https://fcm.googleapis.com/fcm/send/sub4']);
     await t.http().delete(`/api/public/entries/${token}/push-subscription`).expect(200);
-    expect((await t.ds.query(`SELECT 1 FROM push_subscription WHERE tenant_id = $1`, [s.tenantId])).length).toBe(0);
+    // scoped to this test's entry: earlier tests in this file leave subscriptions on other entries
+    expect(await col('push_subscription').countDocuments({ tenantId: s.tenantId, entryId: { $in: await entryIdsOf(f.queue.id) } })).toBe(0);
   });
 
   it('public vapid-key and locales endpoints', async () => {

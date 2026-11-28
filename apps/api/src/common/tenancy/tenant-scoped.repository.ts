@@ -1,4 +1,13 @@
-import { EntityManager, FindManyOptions, FindOneOptions, FindOptionsWhere, ObjectLiteral, Repository, SelectQueryBuilder } from 'typeorm';
+import { Collection, Document, Filter } from 'mongodb';
+import {
+  EntityManager,
+  FindManyOptions,
+  FindOneOptions,
+  FindOptionsWhere,
+  ObjectLiteral,
+  Repository,
+  toFilter,
+} from '../../database/odm';
 import { notFound } from '../error-codes';
 
 export class TenantMismatchError extends Error {
@@ -47,12 +56,12 @@ export class TenantScopedRepository<E extends Base> {
   }
 
   create(tenantId: string, partial: Partial<E>): E {
-    return this.repo.create({ ...partial, tenantId } as any) as unknown as E;
+    return this.repo.create({ ...partial, tenantId } as Partial<E>);
   }
 
   async save(tenantId: string, entity: E): Promise<E> {
     if (entity.tenantId !== tenantId) throw new TenantMismatchError();
-    return this.repo.save(entity as any) as unknown as Promise<E>;
+    return this.repo.save(entity);
   }
 
   async update(tenantId: string, id: string, patch: Partial<E>): Promise<void> {
@@ -62,17 +71,17 @@ export class TenantScopedRepository<E extends Base> {
     if (!res.affected) throw notFound();
   }
 
-  /** Bulk update restricted to the tenant; returns affected row count. */
+  /** Bulk update restricted to the tenant; returns matched document count. */
   async updateMany(tenantId: string, where: FindOptionsWhere<E>, patch: Partial<E>): Promise<number> {
     const { id: _i, tenantId: _t, ...rest } = patch as any;
     const res = await this.repo.update({ ...(where as object), tenantId } as any, rest);
-    return res.affected ?? 0;
+    return res.affected;
   }
 
-  /** Bulk delete restricted to the tenant; returns affected row count. */
+  /** Bulk delete restricted to the tenant; returns deleted document count. */
   async removeMany(tenantId: string, where: FindOptionsWhere<E>): Promise<number> {
     const res = await this.repo.delete({ ...(where as object), tenantId } as any);
-    return res.affected ?? 0;
+    return res.affected;
   }
 
   async remove(tenantId: string, id: string): Promise<void> {
@@ -81,8 +90,27 @@ export class TenantScopedRepository<E extends Base> {
     if (!res.affected) throw notFound();
   }
 
-  qb(alias: string, tenantId: string): SelectQueryBuilder<E> {
-    return this.repo.createQueryBuilder(alias).where(`${alias}.tenant_id = :tenantId`, { tenantId });
+  /** Tenant filter merged into a native MongoDB filter (for aggregations and searches). */
+  filter(tenantId: string, where: Filter<Document> = {}): Filter<Document> {
+    return { ...where, tenantId };
+  }
+
+  /** Native collection; callers must use filter() so the tenant condition is never lost. */
+  get collection(): Collection<Document> {
+    return this.repo.collection;
+  }
+
+  /** Session options to spread into native calls (set when obtained via withManager). */
+  get opts() {
+    return this.repo.opts;
+  }
+
+  hydrate(doc: Document | null): E | null {
+    return this.repo.hydrate(doc);
+  }
+
+  where(tenantId: string, where?: FindOptionsWhere<E>): Filter<Document> {
+    return toFilter(this.merge(tenantId, where));
   }
 
   withManager(manager: EntityManager): TenantScopedRepository<E> {

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { InjectRepository } from '../database/odm.module';
+import { Repository } from '../database/odm';
 import { Job } from './job.entity';
 import { isUuid } from '../common/tenancy/tenant-scoped.repository';
 

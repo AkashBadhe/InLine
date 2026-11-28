@@ -1,24 +1,31 @@
 services:
-  # PostgreSQL (local development; Supabase is used via DATABASE_URL otherwise)
-  postgres:
-    image: postgres:16-alpine
-    container_name: inline-postgres
+  # MongoDB (local development). Single-node replica set: InLine uses multi-document
+  # transactions, which MongoDB only supports on a replica set. Atlas is used in Azure.
+  mongo:
+    image: mongo:8.0
+    container_name: inline-mongo
     restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-inline}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-inline}
-      POSTGRES_DB: ${POSTGRES_DB:-inline}
+    command: ['--replSet', 'rs0', '--bind_ip_all']
     ports:
-      - '${POSTGRES_PORT:-5432}:5432'
+      - '${MONGO_PORT:-27017}:27017'
     volumes:
-      - inline_pgdata:/var/lib/postgresql/data
+      - inline_mongodata:/data/db
     networks:
       - inline-network
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      # initiates the replica set on first start, then reports healthy once it is primary
+      test:
+        [
+          'CMD',
+          'mongosh',
+          '--quiet',
+          '--eval',
+          "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] }).ok }",
+        ]
       interval: 5s
-      timeout: 5s
-      retries: 10
+      timeout: 10s
+      retries: 20
+      start_period: 10s
 
   # NestJS API
   api:
@@ -27,17 +34,18 @@ services:
       dockerfile: ./apps/api/Dockerfile
     container_name: inline-api
     restart: unless-stopped
-    command: sh -c "node dist/database/migrate.js up && node dist/main"
+    # indexes are created on startup; there are no migrations to run
+    command: node dist/main
     ports:
       - '${API_PORT:-3000}:3000'
     env_file: .env
     environment:
-      DATABASE_URL: postgres://${POSTGRES_USER:-inline}:${POSTGRES_PASSWORD:-inline}@postgres:5432/${POSTGRES_DB:-inline}
-      DATABASE_SSL: 'false'
+      MONGODB_URI: mongodb://mongo:27017/?directConnection=true
+      MONGODB_DB_NAME: ${MONGODB_DB_NAME:-inline}
       NODE_ENV: production
       PORT: 3000
     depends_on:
-      postgres:
+      mongo:
         condition: service_healthy
     networks:
       - inline-network
@@ -67,7 +75,7 @@ services:
       retries: 3
 
 volumes:
-  inline_pgdata:
+  inline_mongodata:
     driver: local
 
 networks:

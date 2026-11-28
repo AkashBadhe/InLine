@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
-import { TypeOrmModule } from '@nestjs/typeorm';
+import { OdmModule } from '../database/odm.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { AuthLookup } from './auth-lookup.resolver';
@@ -17,7 +17,7 @@ import { TenantModule } from '../tenant/tenant.module';
   imports: [
     PassportModule,
     JwtModule.register({}),
-    TypeOrmModule.forFeature([User, RefreshToken]),
+    OdmModule.forFeature([User, RefreshToken]),
     TenantModule,
   ],
   controllers: [AuthController],

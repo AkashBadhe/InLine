@@ -2,7 +2,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import cookieParser from 'cookie-parser';
 import request from 'supertest';
-import { DataSource } from 'typeorm';
+import { DataSource } from '../src/database/odm';
 import { AppModule } from '../src/app.module';
 import { Clock, FakeClock } from '../src/common/clock/clock';
 import { HttpExceptionFilter } from '../src/common/filters/http-exception.filter';
@@ -24,11 +24,11 @@ export interface BootOptions {
   listen?: boolean;
 }
 
-/** Boots the whole API on a fresh schema of the local test database. */
+/** Boots the whole API on a fresh database of the local test MongoDB. */
 export async function bootApp(opts: BootOptions = {}): Promise<TestApp> {
   const db = await createTestDb();
   const previous: Record<string, string | undefined> = {};
-  const env = { DATABASE_SCHEMA: db.schema, DATABASE_URL: db.url, ...(opts.env ?? {}) };
+  const env = { MONGODB_DB_NAME: db.dbName, MONGODB_URI: db.uri, ...(opts.env ?? {}) };
   for (const [k, v] of Object.entries(env)) {
     previous[k] = process.env[k];
     process.env[k] = v;
@@ -139,7 +139,7 @@ export async function makeQueue(
   return { branchId, queue: q.body.data, services, resources };
 }
 
-export async function publicJoin(t: TestApp, slug: string, body: Record<string, unknown> = {}) {
+export async function publicJoin(t: TestApp, slug: string, body: Record<string, unknown> = {}): Promise<request.Response> {
   return t
     .http()
     .post(`/api/public/queues/${slug}/entries`)

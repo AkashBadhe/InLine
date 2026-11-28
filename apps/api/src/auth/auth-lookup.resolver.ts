@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { InjectRepository } from '../database/odm.module';
+import { Repository } from '../database/odm';
 import { User } from '../user/user.entity';
 import { RefreshToken } from '../user/refresh-token.entity';
 import { isUuid } from '../common/tenancy/tenant-scoped.repository';
@@ -16,11 +16,10 @@ export class AuthLookup {
     @InjectRepository(RefreshToken) private readonly tokens: Repository<RefreshToken>,
   ) {}
 
-  userByEmail(email: string): Promise<User | null> {
-    return this.users
-      .createQueryBuilder('u')
-      .where('lower(u.email) = lower(:email)', { email })
-      .getOne();
+  /** Case-insensitive, using the same collation as the UQ_app_user_email_lower index. */
+  async userByEmail(email: string): Promise<User | null> {
+    const doc = await this.users.collection.findOne({ email }, { collation: { locale: 'en', strength: 2 } });
+    return this.users.hydrate(doc);
   }
 
   userByProvider(provider: string, providerId: string): Promise<User | null> {

@@ -1,4 +1,4 @@
-/** Integration tests: real Postgres via TEST_DATABASE_URL (local only). */
+/** Integration tests: real MongoDB replica set via TEST_MONGODB_URI (local only). */
 module.exports = {
   rootDir: '.',
   testEnvironment: 'node',

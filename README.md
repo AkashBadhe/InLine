@@ -1,443 +1,91 @@
-# Full-Stack Starter Template
+# InLine
 
-A production-ready full-stack application template with **NestJS**, **MongoDB**, **Angular 21**, JWT authentication, OAuth integration, and Docker support. Built with **pnpm workspaces** for efficient monorepo management.
+Multi-tenant digital queue management. Businesses (restaurants, salons, clinics, ...) run live queues from a web dashboard; customers join by QR code or link, with a name only or a phone number, and follow their turn live on their phone. No app install.
 
-## 🚀 Features
+| Part | Stack |
+|---|---|
+| API (`apps/api`) | NestJS 10, MongoDB (official driver, small in-house mapper in `src/database/odm.ts`), Socket.IO, Web Push |
+| Web (`apps/web`) | Angular 21: business dashboard (`/dashboard`) and public customer pages (`/q/:slug`, `/t/:token`) |
+| Database | MongoDB replica set: local Docker for development, MongoDB Atlas (free M0) in Azure |
+| Hosting | Azure App Service (API) + Static Web Apps (web), see [`infra/terraform`](infra/terraform/README.md) |
 
-### Backend (NestJS)
-- ✅ MongoDB with Mongoose ODM
-- ✅ JWT-based authentication with refresh token rotation
-- ✅ Google sign-in
-- ✅ Role-based access control (RBAC)
-- ✅ HttpOnly cookie authentication
-- ✅ Config module with environment variables
-- ✅ Global exception filter
-- ✅ Request/response interceptors
-- ✅ Logging with Pino
-- ✅ Swagger API documentation
-- ✅ Rate limiting
-- ✅ Request validation with class-validator
-- ✅ Security headers (Helmet)
-- ✅ CORS configuration
-- ✅ Docker support
+## Run locally (Windows)
 
-### Frontend (Angular 21)
-- ✅ Standalone components architecture
-- ✅ Functional guards and interceptors
-- ✅ Auth module with login/register
-- ✅ Google sign-in
-- ✅ HTTP interceptor for JWT
-- ✅ Auth guard + Role guard
-- ✅ Token refresh mechanism
-- ✅ HttpOnly cookie handling
-- ✅ Lazy-loaded routes
-- ✅ Environment-based configuration
-- ✅ Responsive UI with modern design
-- ✅ Docker + Nginx support
+Prerequisites: Node 20+, pnpm 9+ (`npm i -g pnpm`), Docker Desktop.
 
-## 📁 Project Structure
-
-```
-├── apps/
-│   ├── api/                    # NestJS Backend
-│   │   ├── src/
-│   │   │   ├── auth/          # Authentication module
-│   │   │   │   ├── guards/    # JWT & Role guards
-│   │   │   │   ├── strategies/ # Passport strategies
-│   │   │   │   ├── decorators/ # Custom decorators
-│   │   │   │   └── dto/       # Data transfer objects
-│   │   │   ├── user/          # User module
-│   │   │   │   └── schemas/   # Mongoose schemas
-│   │   │   ├── common/        # Shared resources
-│   │   │   │   ├── filters/   # Exception filters
-│   │   │   │   ├── interceptors/ # HTTP interceptors
-│   │   │   │   └── decorators/ # Custom decorators
-│   │   │   ├── config/        # Configuration
-│   │   │   └── main.ts        # Application entry point
-│   │   ├── Dockerfile
-│   │   └── package.json
-│   │
-│   └── web/                   # Angular Frontend
-│       ├── src/
-│       │   ├── app/
-│       │   │   ├── core/      # Core module
-│       │   │   │   ├── guards/ # Route guards
-│       │   │   │   ├── interceptors/ # HTTP interceptors
-│       │   │   │   ├── models/ # TypeScript interfaces
-│       │   │   │   └── services/ # Core services
-│       │   │   ├── features/  # Feature modules
-│       │   │   │   ├── auth/  # Auth components
-│       │   │   │   ├── dashboard/ # Dashboard
-│       │   │   │   └── admin/ # Admin panel
-│       │   │   ├── shared/    # Shared components
-│       │   │   ├── app.routes.ts
-│       │   │   └── app.config.ts
-│       │   └── environments/  # Environment configs
-│       ├── Dockerfile
-│       ├── nginx.conf
-│       └── package.json
-│
-├── docker-compose.yml
-├── pnpm-workspace.yaml
-├── .npmrc
-├── .env.example
-├── package.json
-└── README.md
-```
-
-## 🛠️ Tech Stack
-
-### Backend
-- **Framework:** NestJS 10+
-- **Database:** MongoDB 7
-- **ODM:** Mongoose
-- **Authentication:** Passport, JWT
-- **Validation:** class-validator, class-transformer
-- **Logging:** Pino
-- **Documentation:** Swagger/OpenAPI
-- **Security:** Helmet, bcrypt, rate-limiting
-
-### Frontend
-- **Framework:** Angular 21.1.4
-- **Architecture:** Standalone Components
-- **HTTP Client:** Angular HttpClient
-- **Routing:** Angular Router
-- **Forms:** Reactive Forms
-- **State:** RxJS
-
-### DevOps
-- **Package Manager:** pnpm (with workspaces)
-- **Containerization:** Docker
-- **Orchestration:** Docker Compose
-- **Web Server:** Nginx (for Angular)
-
-## 🚀 Quick Start
-
-### Prerequisites
-- Node.js 20+
-- pnpm 9+ (Install with: `npm install -g pnpm`)
-- Docker & Docker Compose
-- MongoDB (if running locally)
-
-### 1. Clone and Install
-
-```bash
-# Clone repository
-git clone https://github.com/AkashBadhe/fullstack-nestjs-angular-starter
-cd Full-Stack-MENA
-
-# Install pnpm globally if not already installed
-npm install -g pnpm
-
-# Install all dependencies using pnpm workspaces (recommended)
-pnpm install -r
-
-# Or install manually for each app
-cd apps/api && pnpm install
-cd ../web && pnpm install
-```
-
-### 2. Environment Configuration
-
-```bash
-# Copy environment example
-cp .env.example .env
-
-# Edit .env with your configuration
-```
-
-**Required Environment Variables:**
-
-```env
-# Server
-NODE_ENV=development
-PORT=3000
-
-# Database
-MONGODB_URI=mongodb://admin:admin123@localhost:27017/nestjs-starter?authSource=admin
-MONGO_ROOT_USER=admin
-MONGO_ROOT_PASSWORD=admin123
-MONGO_DATABASE=nestjs-starter
-
-# JWT
-JWT_SECRET=your-super-secret-jwt-key-change-this-in-production
-JWT_ACCESS_EXPIRY=15m
-JWT_REFRESH_EXPIRY=7d
-
-# OAuth - Google
-GOOGLE_CLIENT_ID=your-google-client-id
-GOOGLE_CLIENT_SECRET=your-google-client-secret
-GOOGLE_CALLBACK_URL=http://localhost:3000/api/auth/google/callback
-
-# Frontend
-CLIENT_URL=http://localhost:4200
-
-# Security
-BCRYPT_ROUNDS=10
-RATE_LIMIT_TTL=60
-RATE_LIMIT_MAX=10
-```
-
-### 3. Run with Docker (Recommended)
-
-```bash
-# Build and start all services
-docker-compose up --build
-
-# Or run in detached mode
-docker-compose up -d
-
-# View logs
-docker-compose logs -f
-
-# Stop services
-docker-compose down
-
-# Stop and remove volumes
-docker-compose down -v
-```
-
-**Services will be available at:**
-- Frontend: http://localhost:4200
-- Backend API: http://localhost:3000/api
-- Swagger Docs: http://localhost:3000/api/docs
-- MongoDB: localhost:27017
-
-### 4. Run Locally (Development)
-
-#### Backend
-```bash
-# From root using workspace commands
-pnpm dev:api
-
-# Or from the api directory
-cd apps/api
+```cmd
 pnpm install
-pnpm run start:dev
+copy .env.example .env
 ```
 
-#### Frontend
-```bash
-# From root using workspace commands
-pnpm dev:web
+Edit `.env` and set real secrets (the API refuses to start without them):
 
-# Or from the web directory
-cd apps/web
-pnpm install
-pnpm start
+```cmd
+node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"   & rem JWT_SECRET
+node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"   & rem JWT_REFRESH_SECRET (different)
+node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"      & rem ENTRY_TOKEN_ENC_KEY
 ```
 
-#### Using Root Scripts
+Start MongoDB, then the API and the web app in two terminals (both reload on save):
 
-The root package.json provides convenient scripts for the entire monorepo:
-
-```bash
-# Install all dependencies
-pnpm install:all
-
-# Run both apps in development
-pnpm dev:api    # Start backend
-pnpm dev:web    # Start frontend
-
-# Build everything
-pnpm build:all
-
-# Clean all node_modules and build artifacts
-pnpm clean
-
-# Docker commands
-pnpm docker:up
-pnpm docker:down
-pnpm docker:build
-pnpm docker:logs
+```cmd
+pnpm db:up          & rem MongoDB 8 single-node replica set on localhost:27017
+pnpm dev:api        & rem http://localhost:3000/api   (Swagger: /api/docs)
+pnpm dev:web        & rem http://localhost:4200
 ```
 
-## 🔐 Enable Google sign-in
+`MONGODB_URI=mongodb://localhost:27017/?directConnection=true` (the `.env.example` default) points at the Docker MongoDB. There are no migrations: the API creates its collections and indexes on startup (`apps/api/src/database/indexes.ts`).
 
-1. Run `pnpm db:migrate` once (migration `1700000000004-UserOAuthColumns` adds `provider`, `provider_id`, `email_verified` to `app_user`).
-2. In [Google Cloud Console](https://console.cloud.google.com/) open APIs & Services, configure the OAuth consent screen (scopes `openid`, `email`, `profile`).
-3. Credentials > Create credentials > OAuth client ID > Web application. Add the Authorized redirect URI `http://localhost:3000/api/auth/google/callback` (it must equal `GOOGLE_CALLBACK_URL`).
-4. Put `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL` in `.env` and restart the API.
+Full production-like stack in Docker instead: `docker compose up --build` (web on :4200, API on :3000).
 
-How it behaves:
-- "Continue with Google" on the login and register pages goes to `GET /api/auth/google`. The callback sets the usual httpOnly refresh cookie and redirects to `<CLIENT_URL>/auth/callback`, which exchanges it for a session. No token is put in the URL.
-- Only Google accounts with a verified email are accepted.
-- An existing user with the same email is signed in and linked to the Google account (no duplicate). If that account's email had not been verified before, its existing refresh tokens are revoked and its password is replaced with a random one when it is linked, because email registration does not verify addresses and whoever registered the address first may not own it. That user then signs in with Google only (there is no password reset yet). Accounts whose email was already verified keep their password.
-- A new email gets its own business ("<First name>'s Business") with the user as owner, created by the same code path as email registration.
-- Disabled users cannot sign in.
-- Staff invitations do not exist in this project, so there is no invite-acceptance step.
-- If the GOOGLE_* variables are blank or placeholders, the API still starts, `GET /api/auth/google` returns 503 `GOOGLE_NOT_CONFIGURED`, and errors in the flow redirect to `/login?error=<code>`.
+### Use MongoDB Atlas instead of Docker
 
-## 📚 API Documentation
+Set `MONGODB_URI` in `.env` to the Atlas string (Atlas > cluster > Connect > Drivers, `mongodb+srv://...`) and allow your IP in Atlas > Network Access. Atlas M0 is a replica set, so transactions work.
 
-Once the backend is running, visit:
-- **Swagger UI:** http://localhost:3000/api/docs
+## Tests
 
-### Key Endpoints
-
-#### Authentication
-- `POST /api/auth/register` - Register new user
-- `POST /api/auth/login` - Login with email/password
-- `POST /api/auth/refresh` - Refresh access token
-- `POST /api/auth/logout` - Logout user
-- `GET /api/auth/me` - Get current user
-- `GET /api/auth/google` - Start Google sign-in
-- `GET /api/auth/google/callback` - Google redirect target
-
-#### Users
-- `GET /api/users` - Get all users (Admin only)
-- `GET /api/users/:id` - Get user by ID
-- `PATCH /api/users/:id` - Update user
-- `DELETE /api/users/:id` - Delete user
-
-## 🔒 Security Features
-
-- ✅ Passwords hashed with bcrypt
-- ✅ JWT tokens with expiration
-- ✅ Refresh token rotation
-- ✅ HttpOnly cookies for refresh tokens
-- ✅ CORS protection
-- ✅ Helmet security headers
-- ✅ Rate limiting
-- ✅ Input validation
-- ✅ SQL injection prevention (NoSQL)
-- ✅ XSS protection
-
-## 👥 User Roles
-
-The application supports role-based access control:
-
-- **user** - Default role for all registered users
-- **admin** - Administrative privileges
-
-To create an admin user, update the user's roles in MongoDB:
-
-```javascript
-db.users.updateOne(
-  { email: "admin@example.com" },
-  { $set: { roles: ["user", "admin"] } }
-)
+```cmd
+pnpm --filter api test                 & rem unit tests
+pnpm --filter api build
+pnpm --filter web build:prod
 ```
 
-## 🧪 Testing
+Integration tests need the local Docker MongoDB (each run creates and drops an `inline_test_*` database, and refuses remote hosts):
 
-```bash
-# Backend unit tests
-cd apps/api
-pnpm run test
-
-# Backend e2e tests
-pnpm run test:e2e
-
-# Frontend tests
-cd apps/web
-pnpm run test
+```cmd
+set TEST_MONGODB_URI=mongodb://localhost:27017/?directConnection=true
+pnpm --filter api test:int
 ```
 
-## 📦 Build for Production
+## Google sign-in (optional)
 
-### Backend
-```bash
-cd apps/api
-pnpm run build
+1. Google Cloud Console > APIs & Services: configure the OAuth consent screen (scopes `openid`, `email`, `profile`).
+2. Credentials > Create credentials > OAuth client ID > Web application. Authorized redirect URI: `http://localhost:3000/api/auth/google/callback` (must equal `GOOGLE_CALLBACK_URL`).
+3. Put `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL` in `.env`, restart the API.
+
+Behaviour: only verified Google emails are accepted. An existing account with the same email is linked; if that account's email was never verified, its password is replaced and its sessions revoked (it may have been registered by someone else). A new email creates a new business with the user as owner. Without the variables, the button answers "Google sign-in is not configured".
+
+## Web Push (optional)
+
+`pnpm vapid:generate` prints `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` for `.env`. Without them, customers still get live in-page alerts (vibration, sound, title flash) while the status page is open. Push needs HTTPS; on iPhone it also needs the page added to the Home Screen (iOS 16.4+).
+
+## Deploy to Azure
+
+See [`infra/terraform/README.md`](infra/terraform/README.md): Terraform reuses the existing resource group and App Service plan, creates the API web app and a free Static Web App, and takes the Atlas connection string as a secret. GitHub Actions in `.github/workflows` build and deploy on push.
+
+## Layout
+
 ```
-
-### Frontend
-```bash
-cd apps/web
-pnpm run build:prod
+apps/api/src
+  auth, tenant, user, branch      accounts, businesses, staff, branches (tenant-scoped)
+  queue, entries, engine          queue config, joins/transitions, pure queue engine (FCFS strategy, ETA)
+  realtime                        Socket.IO gateway (/ws): staff board + customer status updates
+  notifications, jobs             notification channels (web push, console) + MongoDB-backed job queue
+  analytics, public               reports; public join/status endpoints
+  database                        MongoDB mapper (odm.ts), connection module, indexes
+apps/web/src/app
+  features/console                dashboard: queues, live board, settings
+  features/customer               join and live status pages
+  i18n                            customer-facing strings (English; add a file per language)
+infra/terraform                   Azure deployment
 ```
-
-### Docker Production Build
-```bash
-docker-compose -f docker-compose.yml up --build
-```
-
-## � pnpm Workspace Commands
-
-This project uses pnpm workspaces for efficient monorepo management. Here are useful commands:
-
-```bash
-# Install all dependencies in all workspaces
-pnpm install -r
-
-# Run a command in a specific workspace
-pnpm --filter api start:dev
-pnpm --filter web start
-
-# Run a command in all workspaces
-pnpm -r run build
-
-# Add a dependency to a specific workspace
-pnpm --filter api add express
-pnpm --filter web add rxjs
-
-# Add a dev dependency
-pnpm --filter api add -D @types/node
-
-# Update all dependencies
-pnpm up -r
-
-# Remove node_modules and reinstall
-pnpm -r exec rm -rf node_modules && pnpm install -r
-```
-
-## �🔧 Customization
-
-### Adding New Features
-
-1. **Backend Module:**
-```bash
-cd apps/api
-nest g module features/my-feature
-nest g controller features/my-feature
-nest g service features/my-feature
-```
-
-2. **Frontend Component:**
-```bash
-cd apps/web
-ng g c features/my-feature --standalone
-```
-
-### Modifying Authentication
-
-- JWT configuration: `apps/api/src/config/configuration.ts`
-- Auth logic: `apps/api/src/auth/auth.service.ts`
-- Frontend auth: `apps/web/src/app/core/services/auth.service.ts`
-
-## 🐛 Troubleshooting
-
-### MongoDB Connection Issues
-- Ensure MongoDB is running: `docker-compose ps`
-- Check connection string in `.env`
-- Verify MongoDB credentials
-
-### OAuth Not Working
-- Verify OAuth credentials in `.env`
-- Check redirect URLs match OAuth app settings
-- Ensure frontend URL is correct in backend config
-
-### CORS Errors
-- Verify `CLIENT_URL` in backend `.env`
-- Check CORS configuration in `apps/api/src/main.ts`
-
-## 📄 License
-
-This project is open-source and available under the MIT License.
-
-## 🤝 Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
-
-## 📞 Support
-
-For issues and questions, please open an issue on GitHub.
-
-## 👤 Author
-
-**Akash Badhe**
-
----
-
-**Built with ❤️ using NestJS and Angular**

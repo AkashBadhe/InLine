@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { InjectRepository } from '../database/odm.module';
+import { Repository } from '../database/odm';
 import { Queue } from '../queue/queue.entity';
 import { QueueEntry } from '../entries/queue-entry.entity';
 

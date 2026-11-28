@@ -1,5 +1,5 @@
 import { Global, Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
+import { OdmModule } from '../../database/odm.module';
 import { Tenant } from '../../tenant/tenant.entity';
 import { NotificationSetting } from '../../tenant/notification-setting.entity';
 import { Branch } from '../../branch/branch.entity';
@@ -27,14 +27,16 @@ export const SCOPED_ENTITIES = [
   Notification,
 ];
 
+const features = OdmModule.forFeature([Tenant, ...SCOPED_ENTITIES]);
+
 /**
  * Registers a TenantScopedRepository for every tenant-owned entity. Services inject these
  * (via @InjectTenantRepo) and never a raw Repository.
  */
 @Global()
 @Module({
-  imports: [TypeOrmModule.forFeature([Tenant, ...SCOPED_ENTITIES])],
+  imports: [features],
   providers: SCOPED_ENTITIES.map((e) => provideTenantRepo(e)),
-  exports: [TypeOrmModule, ...SCOPED_ENTITIES.map((e) => tenantRepoToken(e))],
+  exports: [features, ...SCOPED_ENTITIES.map((e) => tenantRepoToken(e))],
 })
 export class TenancyModule {}

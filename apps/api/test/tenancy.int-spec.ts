@@ -1,4 +1,7 @@
 import { auth, bootApp, makeQueue, publicJoin, register, Session, TestApp } from './app';
+import { Queue } from '../src/queue/queue.entity';
+import { tenantRepoToken } from '../src/common/tenancy/provide-tenant-repo';
+import { TenantScopedRepository } from '../src/common/tenancy/tenant-scoped.repository';
 
 describe('tenant isolation', () => {
   let t: TestApp;
@@ -43,7 +46,8 @@ describe('tenant isolation', () => {
     ];
     for (const [kind, id] of ids) {
       if (kind !== 'entries' && kind !== 'staff') expect((await a.get(`/api/${kind}/${id}`)).status).toBe(404);
-      expect((await a.patch(`/api/${kind}/${id}`, { name: 'x' })).status).toBe(404);
+      // a body the endpoint accepts, so the ownership check (404) is what answers, not validation (400)
+      expect((await a.patch(`/api/${kind}/${id}`, kind === 'entries' ? { notes: 'x' } : { name: 'x' })).status).toBe(404);
       expect((await a.del(`/api/${kind}/${id}`)).status).toBe(404);
     }
     expect((await a.patch(`/api/services/${bFix.services[0].id}`, { name: 'x' })).status).toBe(404);
@@ -92,15 +96,14 @@ describe('tenant isolation', () => {
     expect(logs.status).toBe(200);
   });
 
-  it('DB backstop: an entry of tenant A cannot reference a queue of tenant B (23503)', async () => {
-    const aBranch = (await as(A).get('/api/branches')).body.data[0];
-    await expect(
-      t.ds.query(
-        `INSERT INTO queue_entry (tenant_id, queue_id, branch_id, display_number, display_code, business_date, name, source, queued_at, joined_at)
-         VALUES ($1, $2, $3, 1, 'X-001', current_date, 'x', 'self', now(), now())`,
-        [A.tenantId, bFix.queue.id, aBranch.id],
-      ),
-    ).rejects.toMatchObject({ code: '23503' });
+  it('repository backstop: tenant-scoped lookups never return another tenant\'s rows (MongoDB has no FKs)', async () => {
+    const queues = t.app.get<TenantScopedRepository<Queue>>(tenantRepoToken(Queue));
+    expect(await queues.findById(B.tenantId, bFix.queue.id)).not.toBeNull();
+    expect(await queues.findById(A.tenantId, bFix.queue.id)).toBeNull();
+    expect(await queues.find(A.tenantId, { where: { id: bFix.queue.id } })).toEqual([]);
+    expect(await queues.count(A.tenantId, { id: bFix.queue.id })).toBe(0);
+    await expect(queues.update(A.tenantId, bFix.queue.id, { name: 'hijack' })).rejects.toBeDefined();
+    expect((await queues.findById(B.tenantId, bFix.queue.id))!.name).toBe(bFix.queue.name);
   });
 
   it('public routes derive the tenant from the slug/token only', async () => {
@@ -121,9 +124,9 @@ describe('tenant isolation', () => {
       .put(`/api/public/entries/${bToken}/push-subscription`)
       .send({ endpoint: 'https://fcm.googleapis.com/fcm/send/abc123', keys: { p256dh: 'BPk-abc', auth: 'authkey' } });
     expect(res.status).toBe(200);
-    const rows = await t.ds.query(`SELECT token_enc FROM push_subscription WHERE tenant_id = $1`, [B.tenantId]);
+    const rows = await t.ds.collection('push_subscription').find({ tenantId: B.tenantId }).toArray();
     expect(rows).toHaveLength(1);
-    expect(rows[0].token_enc).not.toContain(bToken);
+    expect(rows[0].tokenEnc).not.toContain(bToken);
     const bad = await t
       .http()
       .put(`/api/public/entries/${bToken}/push-subscription`)

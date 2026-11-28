@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
-import * as sql from './analytics.sql';
+import { DataSource } from '../database/odm';
+import * as sql from './analytics.queries';
 import { AnalyticsQuery } from './analytics.controller';
 import { Branch } from '../branch/branch.entity';
 import { Queue } from '../queue/queue.entity';

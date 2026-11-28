@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DataSource } from 'typeorm';
+import { DataSource } from '../database/odm';
 import { Queue } from './queue.entity';
 import { CatalogService } from './catalog-service.entity';
 import { Resource } from './resource.entity';

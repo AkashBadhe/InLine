@@ -15,12 +15,9 @@ export default () => {
     publicWebUrl: process.env.PUBLIC_WEB_URL || (!isProd ? process.env.CLIENT_URL : undefined) || 'http://localhost:4200',
 
     database: {
-      url: process.env.DATABASE_URL,
-      schema: process.env.DATABASE_SCHEMA || 'inline',
-      ssl: bool(process.env.DATABASE_SSL, false),
-      sslCa: process.env.DATABASE_SSL_CA || undefined,
-      poolMax: int(process.env.DATABASE_POOL_MAX, 5),
-      logging: bool(process.env.DB_LOGGING, false),
+      uri: process.env.MONGODB_URI,
+      dbName: process.env.MONGODB_DB_NAME || 'inline',
+      poolMax: int(process.env.MONGODB_POOL_MAX, 10),
     },
 
     jwt: {

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, Repository } from 'typeorm';
+import { InjectRepository } from '../database/odm.module';
+import { EntityManager, Repository } from '../database/odm';
 import { Tenant } from './tenant.entity';
 
 /** `tenant` is the root table, so access is by its own id (the caller's tenantId). */

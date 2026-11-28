@@ -1,43 +1,35 @@
-import { EntityManager } from 'typeorm';
 import { Injectable } from '@nestjs/common';
+import { EntityManager } from '../database/odm';
 import { notFound } from '../common/error-codes';
 
 /**
- * The only raw SQL of the join/transition flow. Every statement carries tenant_id.
+ * Low-level writes of the join/transition flow. Every filter carries tenantId.
  */
 @Injectable()
 export class QueueLockRepository {
-  /** Serialises all mutations of one queue. */
+  /**
+   * Serialises all mutations of one queue: writing to the queue document inside the transaction
+   * makes concurrent transactions on the same queue conflict, and the loser is retried
+   * (the MongoDB equivalent of SELECT ... FOR NO KEY UPDATE).
+   */
   async lockQueue(manager: EntityManager, tenantId: string, queueId: string): Promise<void> {
-    const rows = await manager.query(
-      'SELECT id FROM queue WHERE tenant_id = $1 AND id = $2 FOR NO KEY UPDATE',
-      [tenantId, queueId],
-    );
-    if (!rows.length) throw notFound();
+    const res = await manager
+      .collection('queue')
+      .updateOne({ _id: queueId as any, tenantId }, { $inc: { __lock: 1 } }, manager.opts);
+    if (!res.matchedCount) throw notFound();
   }
 
-  /** Allocates the next ticket number of (queue, counterKey). */
-  async nextTicketNumber(
-    manager: EntityManager,
-    tenantId: string,
-    queueId: string,
-    counterDate: string,
-  ): Promise<number> {
-    const rows = await manager.query(
-      `INSERT INTO queue_ticket_counter (tenant_id, queue_id, business_date, last_value)
-       VALUES ($1, $2, $3, 1)
-       ON CONFLICT (queue_id, business_date)
-       DO UPDATE SET last_value = queue_ticket_counter.last_value + 1
-       RETURNING last_value`,
-      [tenantId, queueId, counterDate],
+  /** Allocates the next ticket number of (queue, counterDate). */
+  async nextTicketNumber(manager: EntityManager, tenantId: string, queueId: string, counterDate: string): Promise<number> {
+    const doc = await manager.collection('queue_ticket_counter').findOneAndUpdate(
+      { _id: `${queueId}|${counterDate}` as any, tenantId },
+      { $inc: { lastValue: 1 }, $setOnInsert: { tenantId, queueId, businessDate: counterDate } },
+      { ...manager.opts, upsert: true, returnDocument: 'after' },
     );
-    return rows[0].last_value as number;
+    return doc!.lastValue as number;
   }
 
   async deleteCounters(manager: EntityManager, tenantId: string, queueId: string): Promise<void> {
-    await manager.query('DELETE FROM queue_ticket_counter WHERE tenant_id = $1 AND queue_id = $2', [
-      tenantId,
-      queueId,
-    ]);
+    await manager.collection('queue_ticket_counter').deleteMany({ tenantId, queueId }, manager.opts);
   }
 }

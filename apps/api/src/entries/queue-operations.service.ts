@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DataSource, EntityManager, In } from 'typeorm';
+import { DataSource, EntityManager, In } from '../database/odm';
 import { QueueEntry } from './queue-entry.entity';
 import { QueueLockRepository } from './queue-lock.repository';
 import { QueueReadService, toEngineEntry } from './queue-read.service';
@@ -151,12 +151,15 @@ export class QueueOperationsService {
         minutes: queue.approachingThresholdMinutes,
       });
 
+      // MongoDB has no savepoints: a unique violation aborts the whole transaction, so both unique
+      // rules are checked before inserting (client request id above, ticket number below).
+      // The queue lock serialises joins, so nothing can slip in between check and insert.
       const token = generateEntryToken();
       let saved: QueueEntry | null = null;
       for (let attempt = 1; attempt <= 3 && !saved; attempt++) {
         const n = await this.locks.nextTicketNumber(manager, tenantId, queueId, counterKey);
+        if (await entriesRepo.count(tenantId, { queueId, businessDate: date, displayNumber: n })) continue; // counter was reset
         try {
-          // nested transaction = savepoint, so a unique violation does not poison the outer transaction
           saved = await manager.transaction(async (inner) => {
             const repo = this.entries.withManager(inner);
             return repo.save(

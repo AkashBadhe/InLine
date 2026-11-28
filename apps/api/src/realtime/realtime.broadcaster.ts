@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { In } from 'typeorm';
+import { In } from '../database/odm';
 import { Subscription } from 'rxjs';
 import { QueueChanged, QueueEventsBus } from './queue-events.bus';
 import { RealtimeGateway } from './realtime.gateway';

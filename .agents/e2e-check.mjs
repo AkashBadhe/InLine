@@ -3,7 +3,8 @@ import { createRequire } from 'module';
 const require = createRequire(new URL('../apps/api/package.json', import.meta.url));
 const { io } = require('socket.io-client');
 
-const API = 'http://localhost:3000/api';
+const ORIGIN = process.env.API_ORIGIN || 'http://localhost:3000';
+const API = `${ORIGIN}/api`;
 const results = [];
 const ok = (name, cond, extra = '') => {
   results.push(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? '  ' + extra : ''}`);
@@ -71,9 +72,9 @@ try {
   // live socket for customer 2 + staff socket
   const custUpdates = [];
   const staffSnaps = [];
-  const cust = io('http://localhost:3000/ws', { auth: { entryToken: j2.data.entryToken }, transports: ['websocket'] });
+  const cust = io(`${ORIGIN}/ws`, { auth: { entryToken: j2.data.entryToken }, transports: ['websocket'] });
   cust.on('entry:update', (u) => custUpdates.push(u));
-  const staff = io('http://localhost:3000/ws', { auth: { accessToken: token }, transports: ['websocket'] });
+  const staff = io(`${ORIGIN}/ws`, { auth: { accessToken: token }, transports: ['websocket'] });
   staff.on('queue:snapshot', (s) => staffSnaps.push(s));
   await new Promise((res, rej) => { let n = 0; const done = () => ++n === 2 && res(); cust.on('connect', done); staff.on('connect', done); setTimeout(() => rej(new Error('socket connect timeout')), 8000); });
   ok('customer + staff sockets connect', true);

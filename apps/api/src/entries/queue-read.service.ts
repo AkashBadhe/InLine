@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { EntityManager, In, IsNull } from 'typeorm';
+import { EntityManager, In, IsNull } from '../database/odm';
 import { Queue } from '../queue/queue.entity';
 import { CatalogService } from '../queue/catalog-service.entity';
 import { Resource } from '../queue/resource.entity';

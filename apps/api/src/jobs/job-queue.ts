@@ -1,4 +1,4 @@
-import { EntityManager } from 'typeorm';
+import { EntityManager } from '../database/odm';
 import { Job } from './job.entity';
 
 export const JOB_QUEUE = 'JOB_QUEUE';
@@ -13,7 +13,7 @@ export interface EnqueueJob {
 }
 
 /**
- * Background job queue. PostgresJobQueue is the only implementation; a BullMQ
+ * Background job queue. MongoJobQueue is the only implementation; a BullMQ
  * implementation can later bind to the same token.
  */
 export interface JobQueue {

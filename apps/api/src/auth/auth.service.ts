@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { DataSource, IsNull } from 'typeorm';
+import { DataSource, IsNull } from '../database/odm';
 import * as bcrypt from 'bcrypt';
 import { randomUUID, timingSafeEqual } from 'crypto';
 import { AuthLookup } from './auth-lookup.resolver';

@@ -28,8 +28,7 @@ describe('queue flow', () => {
     const del = await t.http().delete(`/api/queues/${clean.queue.id}`).set(auth(s));
     expect(del.status).toBe(200);
     expect((await get(`/api/queues/${clean.queue.id}`)).status).toBe(404);
-    const counters = await t.ds.query(`SELECT 1 FROM queue_ticket_counter WHERE queue_id = $1`, [clean.queue.id]);
-    expect(counters).toEqual([]);
+    expect(await t.ds.collection('queue_ticket_counter').countDocuments({ queueId: clean.queue.id })).toBe(0);
 
     const used = await makeQueue(t, s, {}, { resources: 1 });
     await join(used.queue.slug, 'Someone');
@@ -157,8 +156,8 @@ describe('queue flow', () => {
     expect(await ops.expireNoShow(s.tenantId, called.id, 99)).toBe('stale');
     t.clock.set(new Date(new Date(called.noShowDeadlineAt).getTime() - 5000));
     expect(await ops.expireNoShow(s.tenantId, called.id, 1)).toBe('rescheduled');
-    const pending = await t.ds.query(`SELECT run_at FROM job WHERE type = 'queue.noshow' AND payload->>'entryId' = $1 AND status = 'pending'`, [called.id]);
-    expect(pending.length).toBeGreaterThan(0);
+    const pending = await t.ds.collection('job').countDocuments({ type: 'queue.noshow', 'payload.entryId': called.id, status: 'pending' });
+    expect(pending).toBeGreaterThan(0);
     t.clock.set(new Date(new Date(called.noShowDeadlineAt).getTime() + 1000));
     expect(await ops.expireNoShow(s.tenantId, called.id, 1)).toBe('applied');
     expect((await byCode(f.queue.id, called.displayCode)).status).toBe('no_show');
@@ -178,11 +177,11 @@ describe('queue flow', () => {
     expect(del.status).toBe(200);
     expect((await t.http().get(`/api/public/entries/${a.entryToken}`)).status).toBe(404);
     expect((await t.http().delete(`/api/public/entries/${a.entryToken}`)).status).toBe(404);
-    const row = (await t.ds.query(`SELECT * FROM queue_entry WHERE id = $1`, [entry.id]))[0];
-    expect([row.name, row.phone, row.email, row.token_hash, row.notes]).toEqual([null, null, null, null, null]);
-    expect(row.anonymised_at).toBeTruthy();
+    const row: any = await t.ds.collection('queue_entry').findOne({ _id: entry.id });
+    expect([row.name, row.phone, row.email, row.tokenHash, row.notes]).toEqual([null, null, null, null, null]);
+    expect(row.anonymisedAt).toBeTruthy();
     expect(row.status).toBe('cancelled');
-    expect(row.cancelled_by).toBe('customer');
+    expect(row.cancelledBy).toBe('customer');
     expect((await get(`/api/analytics/summary?queueId=${f.queue.id}`)).body.data.abandoned).toBe(1);
     expect((await t.http().delete(`/api/entries/${entry.id}`).set(auth(s))).status).toBe(200); // staff no-op
 

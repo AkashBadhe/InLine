@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { IsNull } from 'typeorm';
+import { IsNull } from '../database/odm';
 import { Resource } from './resource.entity';
 import { Queue } from './queue.entity';
 import { CreateResourceDto, UpdateResourceDto } from './queue.dto';

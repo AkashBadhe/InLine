@@ -2,11 +2,10 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ThrottlerModule } from '@nestjs/throttler';
-import { TypeOrmModule } from '@nestjs/typeorm';
 import { LoggerModule } from 'nestjs-pino';
 import configuration from './config/configuration';
 import { validateEnv } from './config/env.validation';
-import { buildTypeOrmOptions } from './database/typeorm.config';
+import { OdmModule } from './database/odm.module';
 import { buildPinoHttp } from './common/logger.config';
 import { CommonModule } from './common/common.module';
 import { TenancyModule } from './common/tenancy/tenancy.module';
@@ -38,17 +37,12 @@ import { AnalyticsModule } from './analytics/analytics.module';
       envFilePath: ['.env', '../../.env'],
     }),
 
-    TypeOrmModule.forRootAsync({
+    OdmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
-        ...buildTypeOrmOptions({
-          url: config.get<string>('database.url'),
-          schema: config.get<string>('database.schema'),
-          ssl: config.get<boolean>('database.ssl'),
-          sslCa: config.get<string>('database.sslCa'),
-          poolMax: config.get<number>('database.poolMax'),
-          logging: config.get<boolean>('database.logging'),
-        }),
+        uri: config.get<string>('database.uri'),
+        dbName: config.get<string>('database.dbName'),
+        maxPoolSize: config.get<number>('database.poolMax'),
       }),
     }),
 

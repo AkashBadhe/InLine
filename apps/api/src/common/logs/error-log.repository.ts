@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { InjectRepository } from '../../database/odm.module';
+import { Repository } from '../../database/odm';
 import { ErrorLog } from '../entities/error-log.entity';
 
 @Injectable()

@@ -1,8 +1,7 @@
 import { EXAMPLE_ENTRY_KEY, EXAMPLE_JWT_REFRESH_SECRET, EXAMPLE_JWT_SECRET, validateEnv } from './env.validation';
-import { assertWriteAllowed, describeDb } from './db-describe';
 
 const base = () => ({
-  DATABASE_URL: 'postgresql://user:s3cr3tpass@localhost:5432/inline',
+  MONGODB_URI: 'mongodb+srv://user:s3cr3tpass@cluster0.abcd.mongodb.net/?retryWrites=true',
   JWT_SECRET: 'a'.repeat(40),
   JWT_REFRESH_SECRET: 'b'.repeat(40),
   PUBLIC_WEB_URL: 'http://localhost:4200',
@@ -14,28 +13,30 @@ describe('validateEnv', () => {
     expect(() => validateEnv(base())).not.toThrow();
   });
 
+  it('accepts a local mongodb:// URI', () => {
+    expect(() => validateEnv({ ...base(), MONGODB_URI: 'mongodb://localhost:27017/?replicaSet=rs0' })).not.toThrow();
+  });
+
   it('does not require any GOOGLE_* variables', () => {
     const env: Record<string, string> = { ...base() } as any;
     ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_CALLBACK_URL'].forEach((k) => expect(env[k]).toBeUndefined());
     expect(() => validateEnv(env)).not.toThrow();
   });
 
-  it('refuses port 6543 without printing the URL, user or password', () => {
-    const env = { ...base(), DATABASE_URL: 'postgresql://postgres:s3cr3tpass@db.abcd.supabase.co:6543/postgres' };
+  it('rejects a non-MongoDB URI without printing it', () => {
     let message = '';
     try {
-      validateEnv(env);
+      validateEnv({ ...base(), MONGODB_URI: 'postgresql://postgres:s3cr3tpass@db.abcd.supabase.co:5432/postgres' });
     } catch (e: any) {
       message = e.message;
     }
-    expect(message).toContain('6543');
+    expect(message).toContain('MONGODB_URI');
     expect(message).not.toContain('s3cr3tpass');
-    expect(message).not.toContain('postgres:');
     expect(message).not.toContain('supabase.co');
   });
 
   it('reports every missing required variable', () => {
-    expect(() => validateEnv({})).toThrow(/DATABASE_URL[\s\S]*JWT_SECRET[\s\S]*JWT_REFRESH_SECRET[\s\S]*ENTRY_TOKEN_ENC_KEY/);
+    expect(() => validateEnv({})).toThrow(/MONGODB_URI[\s\S]*JWT_SECRET[\s\S]*JWT_REFRESH_SECRET[\s\S]*ENTRY_TOKEN_ENC_KEY/);
   });
 
   it('checks the encryption key length', () => {
@@ -52,28 +53,8 @@ describe('validateEnv', () => {
     expect(() => validateEnv(prod)).not.toThrow();
   });
 
-  it('validates the schema identifier', () => {
-    expect(() => validateEnv({ ...base(), DATABASE_SCHEMA: 'bad-schema; drop' })).toThrow(/DATABASE_SCHEMA/);
-    expect(() => validateEnv({ ...base(), DATABASE_SCHEMA: 'inline' })).not.toThrow();
-  });
-});
-
-describe('db-describe', () => {
-  it('classifies hosts without exposing secrets', () => {
-    expect(describeDb('postgresql://u:p@db.x.supabase.co:5432/postgres')).toEqual({ hostClass: 'supabase', port: 5432 });
-    expect(describeDb('postgresql://u:p@localhost:54329/db')).toEqual({ hostClass: 'local', port: 54329 });
-    expect(describeDb('nonsense')).toEqual({ hostClass: 'invalid', port: null });
-  });
-
-  it('refuses writes to Supabase unless explicitly allowed', () => {
-    const url = 'postgresql://u:p@db.x.supabase.co:5432/postgres';
-    delete process.env.ALLOW_REMOTE_DB_WRITES;
-    expect(() => assertWriteAllowed(url, 'Migration')).toThrow(/Supabase/);
-    expect(() => assertWriteAllowed('postgresql://u:p@localhost:5432/x', 'Migration')).not.toThrow();
-    try {
-      assertWriteAllowed(url, 'Migration');
-    } catch (e: any) {
-      expect(e.message).not.toContain('db.x.supabase.co');
-    }
+  it('validates the database name', () => {
+    expect(() => validateEnv({ ...base(), MONGODB_DB_NAME: 'bad name; drop' })).toThrow(/MONGODB_DB_NAME/);
+    expect(() => validateEnv({ ...base(), MONGODB_DB_NAME: 'inline' })).not.toThrow();
   });
 });

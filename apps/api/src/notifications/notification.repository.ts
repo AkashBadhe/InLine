@@ -1,13 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource, EntityManager } from 'typeorm';
+import { randomUUID } from 'crypto';
+import { DataSource, EntityManager } from '../database/odm';
 
-/** Raw SQL for the idempotent notification insert (tenant_id in every statement). */
+/** Idempotent notification insert (tenantId in every filter). */
 @Injectable()
 export class NotificationRepository {
   constructor(private readonly ds: DataSource) {}
 
   /**
-   * INSERT ... ON CONFLICT (entry_id, type, channel, sequence) DO NOTHING.
+   * Insert-if-absent on (entryId, type, channel, sequence), the UQ_notification_idempotency key.
+   * Uses an upsert rather than catching a duplicate-key error, because inside a MongoDB
+   * transaction any write error aborts the whole transaction.
    * Returns the new id, or null when the notification already existed ("already handled").
    */
   async insertIfAbsent(
@@ -19,13 +22,28 @@ export class NotificationRepository {
     manager?: EntityManager,
   ): Promise<string | null> {
     const m = manager ?? this.ds.manager;
-    const rows = await m.query(
-      `INSERT INTO notification (tenant_id, entry_id, type, channel, sequence, status)
-       VALUES ($1, $2, $3, $4, $5, 'pending')
-       ON CONFLICT (entry_id, type, channel, sequence) DO NOTHING
-       RETURNING id`,
-      [tenantId, entryId, type, channel, sequence],
+    const now = new Date();
+    const id = randomUUID();
+    const res = await m.collection('notification').updateOne(
+      { tenantId, entryId, type, channel, sequence },
+      {
+        $setOnInsert: {
+          _id: id as any,
+          tenantId,
+          entryId,
+          type,
+          channel,
+          sequence,
+          status: 'pending',
+          attempts: 0,
+          lastError: null,
+          sentAt: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      { ...m.opts, upsert: true },
     );
-    return rows.length ? (rows[0].id as string) : null;
+    return res.upsertedCount ? id : null;
   }
 }

@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { EntityManager, In } from 'typeorm';
+import { EntityManager, In } from '../database/odm';
 import { NOTIFICATION_CHANNELS, NotifiableEntry, NotificationChannel } from './notification-channel';
 import { Notification, NotificationType } from './notification.entity';
 import { NotificationRepository } from './notification.repository';

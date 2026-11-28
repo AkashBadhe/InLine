@@ -1,5 +1,3 @@
-import { describeDb, SCHEMA_REGEX } from './db-describe';
-
 export const EXAMPLE_JWT_SECRET = 'your-super-secret-jwt-key-change-this-in-production';
 export const EXAMPLE_JWT_REFRESH_SECRET = 'your-super-secret-refresh-key-change-this-in-production';
 export const EXAMPLE_ENTRY_KEY = 'ZGV2LW9ubHktZW5jcnlwdGlvbi1rZXktMzJieXRlcyE=';
@@ -7,28 +5,21 @@ export const EXAMPLE_ENTRY_KEY = 'ZGV2LW9ubHktZW5jcnlwdGlvbi1rZXktMzJieXRlcyE=';
 type Env = Record<string, any>;
 
 /**
- * Fails fast at boot. Error messages never contain the DATABASE_URL, user or password.
+ * Fails fast at boot. Error messages never contain the MONGODB_URI, user or password.
  */
 export function validateEnv(config: Env): Env {
   const errors: string[] = [];
   const isProd = config.NODE_ENV === 'production';
 
-  const dbUrl: string | undefined = config.DATABASE_URL;
-  if (!dbUrl) {
-    errors.push('DATABASE_URL is required');
-  } else {
-    const d = describeDb(dbUrl);
-    if (d.hostClass === 'invalid') {
-      errors.push('DATABASE_URL is not a valid URL');
-    } else if (d.port === 6543) {
-      errors.push(
-        'DATABASE_URL uses port 6543 (transaction pooler). Use the direct connection or the session pooler on port 5432',
-      );
-    }
+  const uri: string | undefined = config.MONGODB_URI;
+  if (!uri) {
+    errors.push('MONGODB_URI is required');
+  } else if (!/^mongodb(\+srv)?:\/\//.test(uri)) {
+    errors.push('MONGODB_URI must start with mongodb:// or mongodb+srv://');
   }
 
-  if (config.DATABASE_SCHEMA && !SCHEMA_REGEX.test(config.DATABASE_SCHEMA)) {
-    errors.push('DATABASE_SCHEMA must match ^[a-z_][a-z0-9_]{0,40}$');
+  if (config.MONGODB_DB_NAME && !/^[A-Za-z0-9_-]{1,38}$/.test(config.MONGODB_DB_NAME)) {
+    errors.push('MONGODB_DB_NAME may only contain letters, digits, _ and - (max 38)');
   }
 
   if (!config.JWT_SECRET) errors.push('JWT_SECRET is required');

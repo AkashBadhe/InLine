@@ -1,6 +1,6 @@
 import { Inject, Provider } from '@nestjs/common';
-import { getRepositoryToken } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { getRepositoryToken } from '../../database/odm.module';
+import { Repository } from '../../database/odm';
 import { TenantScopedRepository } from './tenant-scoped.repository';
 
 export const tenantRepoToken = (entity: Function): string => `TENANT_REPO_${entity.name}`;
@@ -10,7 +10,7 @@ export function provideTenantRepo(entity: Function): Provider {
   return {
     provide: tenantRepoToken(entity),
     useFactory: (repo: Repository<any>) => new TenantScopedRepository(repo),
-    inject: [getRepositoryToken(entity as any)],
+    inject: [getRepositoryToken(entity)],
   };
 }
 

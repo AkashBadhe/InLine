@@ -1,4 +1,4 @@
-import { Column, Entity, PrimaryColumn } from 'typeorm';
+import { Column, Entity, PrimaryColumn } from '../database/odm';
 
 @Entity('queue_ticket_counter')
 export class QueueTicketCounter {

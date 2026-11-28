@@ -1,5 +1,5 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
-import { In } from 'typeorm';
+import { In } from '../database/odm';
 import { QueueEntry } from './queue-entry.entity';
 import { QueueOperationsService } from './queue-operations.service';
 import { QueueReadService } from './queue-read.service';

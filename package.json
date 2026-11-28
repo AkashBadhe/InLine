@@ -1,7 +1,7 @@
 {
   "name": "inline",
   "version": "1.0.0",
-  "description": "InLine - multi-tenant digital queue management (NestJS + Angular + PostgreSQL)",
+  "description": "InLine - multi-tenant digital queue management (NestJS + Angular + MongoDB)",
   "private": true,
   "packageManager": "pnpm@9.0.0",
   "engines": {
@@ -17,13 +17,8 @@
     "build:web": "pnpm --filter web build:prod",
     "test": "pnpm --filter api test && pnpm --filter web check:i18n",
     "test:int": "pnpm --filter api test:int",
-    "db:up": "docker compose up -d postgres",
-    "db:dev-pg": "pnpm --filter api dev-pg",
-    "db:migrate": "pnpm --filter api db:migrate",
-    "db:migrate:revert": "pnpm --filter api db:migrate:revert",
-    "db:seed": "pnpm --filter api db:seed",
+    "db:up": "docker compose up -d mongo",
     "vapid:generate": "pnpm --filter api vapid:generate",
-    "e2e:smoke": "pnpm --filter api e2e:smoke",
     "clean": "node scripts/clean.mjs",
     "docker:up": "docker compose up -d",
     "docker:down": "docker compose down",
@@ -34,8 +29,7 @@
     "queue",
     "nestjs",
     "angular",
-    "postgresql",
-    "typeorm",
+    "mongodb",
     "pwa"
   ],
   "author": "",

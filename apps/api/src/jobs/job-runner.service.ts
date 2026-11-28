@@ -1,13 +1,13 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SchedulerRegistry } from '@nestjs/schedule';
-import { DataSource } from 'typeorm';
+import { DataSource } from '../database/odm';
 import { randomUUID } from 'crypto';
 import { JOB_QUEUE, JOB_TYPES, retryDelayMs } from './job-queue';
-import { PostgresJobQueue } from './postgres-job-queue';
+import { MongoJobQueue } from './mongo-job-queue';
 import { Job } from './job.entity';
 import { JobHandler } from './job-handler';
-import { overdueCalledEntries, queuesNeedingTimedEvaluation } from './maintenance.sql';
+import { overdueCalledEntries, queuesNeedingTimedEvaluation } from './maintenance.queries';
 import { Clock } from '../common/clock/clock';
 
 /**
@@ -24,7 +24,7 @@ export class JobRunnerService implements OnModuleInit, OnModuleDestroy {
   private lastReap = 0;
 
   constructor(
-    @Inject(JOB_QUEUE) private readonly queue: PostgresJobQueue,
+    @Inject(JOB_QUEUE) private readonly queue: MongoJobQueue,
     private readonly ds: DataSource,
     private readonly config: ConfigService,
     private readonly scheduler: SchedulerRegistry,
@@ -104,7 +104,7 @@ export class JobRunnerService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Sweeper (cross-tenant, maintenance.sql.ts only): timed evaluations, no-show recovery, daily cleanup.
+   * Sweeper (cross-tenant, maintenance.queries.ts only): timed evaluations, no-show recovery, daily cleanup.
    */
   async sweep(): Promise<void> {
     if (this.sweeping) return;

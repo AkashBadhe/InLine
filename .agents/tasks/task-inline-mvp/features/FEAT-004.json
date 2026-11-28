@@ -23,5 +23,5 @@
     "pnpm e2e:smoke with API and web started as background processes, then stopped"
   ],
   "blocked_reason": null,
-  "findings": ""
+  "findings": "2026-11-28: Database migrated from PostgreSQL/TypeORM to MongoDB (user decision; Atlas M0 in Azure, docker mongo:8 single-node replica set locally). In-house mapper apps/api/src/database/odm.ts keeps the TypeORM-style API; indexes.ts replaces migrations (unique index names = old constraint names). Verified: api build, 147 unit tests, .agents/e2e-check.mjs 32/32, .agents/mongo-edge-check.mjs 19/19 (concurrency, collation uniqueness, tz history/analytics, isolation, refresh rotation), .agents/jobs-check.mjs 5/5 (notification delivery, no-show timer), jobs.int-spec 12/12. README rewritten for InLine + MongoDB. Still open: seed/demo data, docs/architecture.md."
 }

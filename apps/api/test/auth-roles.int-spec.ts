@@ -75,8 +75,7 @@ describe('auth, roles and refresh tokens', () => {
       expect(loc.body.data.code).toBe('LOCALE_UNSUPPORTED');
       const dup = await t.http().post('/api/auth/register').send({ businessName: 'Another', ownerName: 'O', email: owner.email, password: 'Passw0rd!long' });
       expect(dup.status).toBe(409);
-      const tenants = await t.ds.query(`SELECT count(*)::int AS n FROM tenant WHERE name = 'Another'`);
-      expect(tenants[0].n).toBe(0); // rolled back: no orphan tenant
+      expect(await t.ds.collection('tenant').countDocuments({ name: 'Another' })).toBe(0); // rolled back: no orphan tenant
     });
   });
 
@@ -139,11 +138,11 @@ describe('auth, roles and refresh tokens', () => {
     it('logout works with an expired access token, revokes the row and clears Path=/api/auth', async () => {
       const res = await t.http().post('/api/auth/logout').set('Cookie', s.cookie);
       expect(res.status).toBe(200);
-      const header = ((res.headers['set-cookie'] as string[]) ?? []).find((c) => c.startsWith('refreshToken=;'));
+      const header = ((res.headers['set-cookie'] as unknown as string[]) ?? []).find((c) => c.startsWith('refreshToken=;'));
       expect(header).toBeDefined();
       expect(header).toContain('Path=/api/auth');
-      const rows = await t.ds.query(`SELECT revoked_at FROM refresh_token WHERE tenant_id = $1`, [s.tenantId]);
-      expect(rows.every((r: any) => r.revoked_at)).toBe(true);
+      const rows = await t.ds.collection('refresh_token').find({ tenantId: s.tenantId }).toArray();
+      expect(rows.every((r: any) => r.revokedAt)).toBe(true);
       // idempotent and tolerant of a missing cookie
       expect((await t.http().post('/api/auth/logout')).status).toBe(200);
       expect((await refresh(s.cookie)).status).toBe(401);
@@ -152,9 +151,9 @@ describe('auth, roles and refresh tokens', () => {
     it('refresh tokens are not accepted as access tokens and are stored hashed', async () => {
       const raw = s.cookie.split('=')[1];
       expect((await t.http().get('/api/auth/me').set('Authorization', `Bearer ${raw}`)).status).toBe(401);
-      const rows = await t.ds.query(`SELECT token_hash FROM refresh_token WHERE tenant_id = $1`, [s.tenantId]);
-      expect(rows[0].token_hash).toHaveLength(64);
-      expect(rows[0].token_hash).not.toContain(raw);
+      const rows = await t.ds.collection('refresh_token').find({ tenantId: s.tenantId }).toArray();
+      expect(rows[0].tokenHash).toHaveLength(64);
+      expect(rows[0].tokenHash).not.toContain(raw);
     });
   });
 

@@ -56,6 +56,6 @@ async function bootstrap() {
 bootstrap().catch((err) => {
   // Never print the full error object: it could embed connection details
   const msg = err instanceof Error ? err.message : 'unknown';
-  console.error('Fatal startup error:', msg.replace(/postgres(ql)?:\/\/\S+/gi, '[redacted-url]'));
+  console.error('Fatal startup error:', msg.replace(/mongodb(\+srv)?:\/\/\S+/gi, '[redacted-url]'));
   process.exit(1);
 });

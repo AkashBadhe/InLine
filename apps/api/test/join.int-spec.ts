@@ -58,13 +58,13 @@ describe('join', () => {
     expect((await publicJoin(t, strict.queue.slug, { ...ok, locale: 'xx' })).body.data.code).toBe('LOCALE_UNSUPPORTED');
     const joined = await publicJoin(t, strict.queue.slug, ok);
     expect(joined.status).toBe(201);
-    const row = (await t.ds.query(`SELECT email, party_size FROM queue_entry WHERE tenant_id = $1`, [s.tenantId])).find((r: any) => r.party_size === 2);
+    const row: any = (await t.ds.collection('queue_entry').find({ tenantId: s.tenantId }).toArray()).find((r: any) => r.partySize === 2);
     expect(row.email).toBeNull(); // emailMode hidden: not stored
 
     const hidden = await makeQueue(t, s, { phoneMode: 'hidden' });
     const h = await publicJoin(t, hidden.queue.slug, { phone: '9876543210' });
     expect(h.status).toBe(201);
-    const stored = await t.ds.query(`SELECT phone FROM queue_entry WHERE queue_id = $1`, [hidden.queue.id]);
+    const stored = await t.ds.collection('queue_entry').find({ queueId: hidden.queue.id }).toArray();
     expect(stored[0].phone).toBeNull();
   });
 
