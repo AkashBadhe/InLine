@@ -1,0 +1,24 @@
+{
+  "id": "FEAT-003",
+  "type": "feat",
+  "description": "Plan slices 5, 6 and 7 (web part): Angular 21 builder migration and PWA setup, business dashboard (auth, queue setup, live board, staff, analytics page), and public customer area (/q/:slug join, /t/:entryToken status, push prompt, iOS hint, i18n), plus nginx/Dockerfiles. Depends on FEAT-001 and FEAT-002 (API contracts).",
+  "status": "pending",
+  "steps": [
+    "Follow plan.md Slice 5, Slice 6 and Slice 7 (web part); read design sections 2 (angular.json row), 13, 14.2 piecewise",
+    "angular.json/tsconfig.app.json/package.json edits exactly as design 2; create favicon, assets, proxy.conf.json, manifest, ngsw-config.json, push handler",
+    "core services (auth, interceptor, socket, i18n), routes, dashboard pages, customer join/status pages, en.json, check-i18n.mjs, serve-dist.mjs",
+    "nginx.conf and both Dockerfiles adaptation; delete oauth-callback and admin files"
+  ],
+  "acceptance_criteria": [
+    "pnpm --filter web build:prod exits 0 with no budget errors",
+    "dist/web/browser contains ngsw.json, ngsw-worker.js, manifest.webmanifest and lazy chunks for dashboard, join, status",
+    "pnpm --filter web check:i18n passes",
+    "Customer templates contain no hardcoded user-facing English; dashboard waiting rows offer cancel/delete only"
+  ],
+  "verification": [
+    "pnpm --filter web build:prod",
+    "pnpm --filter web check:i18n"
+  ],
+  "blocked_reason": null,
+  "findings": ""
+}

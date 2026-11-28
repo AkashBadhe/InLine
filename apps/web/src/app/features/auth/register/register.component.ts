@@ -36,6 +36,10 @@ export class RegisterComponent {
     return password === confirmPassword ? null : { passwordMismatch: true };
   }
 
+  loginWithGoogle(): void {
+    this.authService.loginWithOAuth('google');
+  }
+
   onSubmit(): void {
     if (this.registerForm.invalid) {
       return;
@@ -58,13 +62,5 @@ export class RegisterComponent {
         this.loading = false;
       },
     });
-  }
-
-  loginWithGoogle(): void {
-    this.authService.loginWithOAuth('google');
-  }
-
-  loginWithGitHub(): void {
-    this.authService.loginWithOAuth('github');
   }
 }

@@ -1,5 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Logger } from 'nestjs-pino';
 import helmet from 'helmet';
@@ -11,57 +12,50 @@ import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  const config = app.get(ConfigService);
 
-  // Logger
   app.useLogger(app.get(Logger));
 
-  // Global exception filter
+  if (config.get<boolean>('isProd')) {
+    // Behind nginx: throttling must see the client IP
+    (app.getHttpAdapter().getInstance() as any).set('trust proxy', 1);
+  }
+
   app.useGlobalFilters(app.get(HttpExceptionFilter));
+  app.useGlobalInterceptors(new LoggingInterceptor(), new TransformInterceptor());
 
-  // Global interceptors
-  app.useGlobalInterceptors(
-    new LoggingInterceptor(),
-    new TransformInterceptor(),
-  );
-
-  // Security
-  app.use(helmet());
+  app.use(helmet({ referrerPolicy: { policy: 'no-referrer' } }));
   app.use(cookieParser());
 
-  // CORS
   app.enableCors({
-    origin: process.env.CLIENT_URL || 'http://localhost:4200',
+    origin: config.get<string>('cors.origin').split(',').map((s) => s.trim()),
     credentials: true,
   });
 
-  // Global prefix
   app.setGlobalPrefix('api');
 
-  // Validation
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      transform: true,
-      forbidNonWhitelisted: true,
-    }),
-  );
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));
 
-  // Swagger Documentation
-  const config = new DocumentBuilder()
-    .setTitle('Full-Stack API')
-    .setDescription('Production-ready API with authentication and authorization')
+  const swagger = new DocumentBuilder()
+    .setTitle('InLine API')
+    .setDescription('Multi-tenant digital queue management')
     .setVersion('1.0')
     .addBearerAuth()
-    .addCookieAuth('refresh_token')
     .build();
+  SwaggerModule.setup('api/docs', app, SwaggerModule.createDocument(app, swagger));
 
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document);
-
-  const port = process.env.PORT || 3000;
+  const port = config.get<number>('port');
   await app.listen(port);
-  console.log(`🚀 Application is running on: http://localhost:${port}/api`);
-  console.log(`📚 Swagger documentation: http://localhost:${port}/api/docs`);
+  console.log('==========================================');
+  console.log('  InLine API');
+  console.log(`  API:     http://localhost:${port}/api`);
+  console.log(`  Swagger: http://localhost:${port}/api/docs`);
+  console.log('==========================================');
 }
 
-bootstrap();
+bootstrap().catch((err) => {
+  // Never print the full error object: it could embed connection details
+  const msg = err instanceof Error ? err.message : 'unknown';
+  console.error('Fatal startup error:', msg.replace(/postgres(ql)?:\/\/\S+/gi, '[redacted-url]'));
+  process.exit(1);
+});

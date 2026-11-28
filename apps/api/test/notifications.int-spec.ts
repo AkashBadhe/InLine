@@ -1,0 +1,209 @@
+import * as webpush from 'web-push';
+import { ConsoleChannel } from '../src/notifications/channels/console.channel';
+import { NotificationService } from '../src/notifications/notification.service';
+import { JobRunnerService } from '../src/jobs/job-runner.service';
+import { QueueEvaluationService } from '../src/entries/queue-evaluation.service';
+import { auth, bootApp, makeQueue, publicJoin, register, Session, TestApp, unique } from './app';
+
+jest.mock('web-push', () => {
+  const actual = jest.requireActual('web-push');
+  return { ...actual, setVapidDetails: jest.fn(), sendNotification: jest.fn() };
+});
+
+describe('notifications', () => {
+  let t: TestApp;
+  let s: Session;
+  let runner: JobRunnerService;
+  let consoleChannel: ConsoleChannel;
+  const send = webpush.sendNotification as unknown as jest.Mock;
+
+  beforeAll(async () => {
+    const keys = jest.requireActual('web-push').generateVAPIDKeys();
+    t = await bootApp({ env: { NOTIFICATION_CONSOLE: 'true', VAPID_PUBLIC_KEY: keys.publicKey, VAPID_PRIVATE_KEY: keys.privateKey } });
+    s = await register(t, unique('Notify'));
+    runner = t.app.get(JobRunnerService);
+    consoleChannel = t.app.get(ConsoleChannel);
+  });
+  afterAll(async () => {
+    await t.close();
+  });
+  beforeEach(() => {
+    jest.restoreAllMocks();
+    send.mockReset();
+  });
+
+  const due = () => t.ds.query(`UPDATE job SET run_at = now() WHERE status = 'pending'`);
+  const notifications = (tenantId = s.tenantId) =>
+    t.ds.query(`SELECT type, channel, sequence, status, attempts, last_error FROM notification WHERE tenant_id = $1 ORDER BY created_at, channel`, [tenantId]);
+
+  it('a failing-twice-then-ok channel ends sent with attempts=3', async () => {
+    const spy = jest
+      .spyOn(consoleChannel, 'send')
+      .mockResolvedValueOnce({ ok: false, retryable: true, reason: 'temporary' })
+      .mockResolvedValueOnce({ ok: false, retryable: true, reason: 'temporary' })
+      .mockResolvedValue({ ok: true });
+    const f = await makeQueue(t, s, {});
+    await publicJoin(t, f.queue.slug);
+    for (let i = 0; i < 3; i++) {
+      await due();
+      await runner.tick();
+    }
+    const rows = await notifications();
+    const joined = rows.find((r: any) => r.type === 'joined' && r.channel === 'console');
+    expect(joined).toMatchObject({ status: 'sent', attempts: 3 });
+    expect(spy).toHaveBeenCalledTimes(3);
+  });
+
+  it('an always failing channel ends failed after the last attempt and the job goes dead', async () => {
+    jest.spyOn(consoleChannel, 'send').mockResolvedValue({ ok: false, retryable: true, reason: 'down' });
+    const f = await makeQueue(t, s, {});
+    await publicJoin(t, f.queue.slug);
+    for (let i = 0; i < 6; i++) {
+      await due();
+      await runner.tick();
+    }
+    const joined = (await notifications()).filter((r: any) => r.type === 'joined').pop();
+    expect(joined.status).toBe('failed');
+    expect(joined.attempts).toBe(5);
+    expect((await t.ds.query(`SELECT status FROM job WHERE type = 'notification.deliver' AND status = 'dead'`)).length).toBeGreaterThan(0);
+  });
+
+  it('the same (entry, type, channel, sequence) is sent once', async () => {
+    const spy = jest.spyOn(consoleChannel, 'send').mockResolvedValue({ ok: true });
+    const f = await makeQueue(t, s, {});
+    await publicJoin(t, f.queue.slug);
+    await publicJoin(t, f.queue.slug);
+    const first = (await t.http().get(`/api/queues/${f.queue.id}/entries`).set(auth(s))).body.data.items[0];
+    const entry = (await t.ds.query(`SELECT * FROM queue_entry WHERE id = $1`, [first.id]))[0];
+    const asEntity = { id: entry.id, tenantId: entry.tenant_id, name: entry.name, phone: null, email: null, locale: 'en', displayCode: entry.display_code };
+    const svc = t.app.get(NotificationService);
+    await svc.enqueue(undefined, asEntity as any, 'ready', 7);
+    await svc.enqueue(undefined, asEntity as any, 'ready', 7);
+    await svc.enqueue(undefined, asEntity as any, 'ready', 8); // a recall gets a new sequence
+    const rows = await t.ds.query(`SELECT sequence FROM notification WHERE entry_id = $1 AND type = 'ready' AND channel = 'console'`, [first.id]);
+    expect(rows.map((r: any) => r.sequence).sort()).toEqual([7, 8]);
+    await due();
+    await runner.tick();
+    // ready notifications are stale (entry is waiting): skipped, never sent
+    expect((await t.ds.query(`SELECT status, last_error FROM notification WHERE entry_id = $1 AND type = 'ready'`, [first.id])).every((r: any) => r.status === 'skipped' && r.last_error === 'stale')).toBe(true);
+    void spy;
+  });
+
+  it('call-next sends exactly one ready message; a recall sends another; skipping makes pending ones stale', async () => {
+    const spy = jest.spyOn(consoleChannel, 'send').mockResolvedValue({ ok: true });
+    const f = await makeQueue(t, s, {});
+    await publicJoin(t, f.queue.slug);
+    const called = (await t.http().post(`/api/queues/${f.queue.id}/call-next`).set(auth(s))).body.data;
+    for (let i = 0; i < 3; i++) {
+      await due();
+      await runner.tick();
+    }
+    const ready = () => spy.mock.calls.filter(([m]) => m.type === 'ready').length;
+    expect(ready()).toBe(1);
+    await t.http().post(`/api/entries/${called.id}/recall`).set(auth(s)).expect(200);
+    await due();
+    await runner.tick();
+    expect(ready()).toBe(2);
+    // dashboard delivery status
+    const status = await t.http().get(`/api/entries/${called.id}/notifications`).set(auth(s));
+    expect(status.body.data.filter((n: any) => n.type === 'ready')).toHaveLength(2);
+
+    // skip before delivery: the pending ready is skipped as stale
+    spy.mockClear();
+    await publicJoin(t, f.queue.slug);
+    const second = (await t.http().post(`/api/queues/${f.queue.id}/call-next`).set(auth(s))).body.data;
+    await t.http().post(`/api/entries/${second.id}/skip`).set(auth(s)).expect(200);
+    await due();
+    await runner.tick();
+    expect(ready()).toBe(0);
+  });
+
+  it('raises the approaching notification once, only for entries that were not near the front at join', async () => {
+    const spy = jest.spyOn(consoleChannel, 'send').mockResolvedValue({ ok: true });
+    const f = await makeQueue(t, s, { approachingThresholdPositions: 1 }, { resources: 1 });
+    await publicJoin(t, f.queue.slug, { name: 'A' });
+    await publicJoin(t, f.queue.slug, { name: 'B' });
+    await publicJoin(t, f.queue.slug, { name: 'C' });
+    await t.http().post(`/api/queues/${f.queue.id}/call-next`).set(auth(s)).expect(200); // A is called, B moves to position 1
+    const evaluation = t.app.get(QueueEvaluationService);
+    await evaluation.evaluate(s.tenantId, f.queue.id);
+    await evaluation.evaluate(s.tenantId, f.queue.id);
+    const rows = await t.ds.query(
+      `SELECT e.name FROM notification n JOIN queue_entry e ON e.id = n.entry_id WHERE n.type = 'approaching' AND n.entry_id IN (SELECT id FROM queue_entry WHERE queue_id = $1)`,
+      [f.queue.id],
+    );
+    expect(rows.map((r: any) => r.name)).toEqual(['B']);
+    for (let i = 0; i < 4; i++) {
+      await due();
+      await runner.tick();
+    }
+    expect(spy.mock.calls.filter(([m]) => m.type === 'approaching')).toHaveLength(1);
+  });
+
+  it('tenant settings disable types and channels; unknown channels are rejected', async () => {
+    const s2 = await register(t, unique('Settings'));
+    const bad = await t.http().put('/api/tenant/notification-settings').set(auth(s2)).send({ enabledTypes: ['ready'], enabledChannels: ['sms'] });
+    expect(bad.status).toBe(400);
+    expect(bad.body.data.code).toBe('CHANNEL_UNKNOWN');
+    const ok = await t.http().put('/api/tenant/notification-settings').set(auth(s2)).send({ enabledTypes: ['ready'], enabledChannels: ['console'] });
+    expect(ok.body.data).toEqual({ enabledTypes: ['ready'], enabledChannels: ['console'] });
+    const f = await makeQueue(t, s2, {});
+    await publicJoin(t, f.queue.slug);
+    expect(await notifications(s2.tenantId)).toEqual([]); // `joined` is switched off
+  });
+
+  it('web push: a 410 removes the subscription and fails the notification; a 201 marks it sent', async () => {
+    const f = await makeQueue(t, s, {});
+    const joined = await publicJoin(t, f.queue.slug);
+    const token = joined.body.data.entryToken;
+    const sub = (endpoint: string) => ({ endpoint, keys: { p256dh: 'BPk-key', auth: 'authsecret' } });
+
+    send.mockRejectedValueOnce(Object.assign(new Error('gone'), { statusCode: 410 }));
+    await t.http().put(`/api/public/entries/${token}/push-subscription`).send(sub('https://fcm.googleapis.com/fcm/send/one')).expect(200);
+    for (let i = 0; i < 3; i++) {
+      await due();
+      await runner.tick();
+    }
+    const wp = (await t.ds.query(`SELECT status, last_error FROM notification WHERE channel = 'web-push' AND entry_id = (SELECT id FROM queue_entry WHERE queue_id = $1)`, [f.queue.id]))[0];
+    expect(wp).toMatchObject({ status: 'failed', last_error: 'subscription_gone' });
+    expect(await t.ds.query(`SELECT 1 FROM push_subscription WHERE tenant_id = $1 AND endpoint LIKE '%/one'`, [s.tenantId])).toEqual([]);
+
+    send.mockResolvedValue({ statusCode: 201 });
+    const called = (await t.http().post(`/api/queues/${f.queue.id}/call-next`).set(auth(s))).body.data;
+    await t.http().put(`/api/public/entries/${token}/push-subscription`).send(sub('https://updates.push.services.mozilla.com/wpush/v2/two')).expect(200);
+    for (let i = 0; i < 4; i++) {
+      await due();
+      await runner.tick();
+    }
+    const ready = (await t.ds.query(`SELECT status FROM notification WHERE channel = 'web-push' AND type = 'ready' AND entry_id = $1`, [called.id]))[0];
+    expect(ready.status).toBe('sent');
+    const [, payload] = send.mock.calls[send.mock.calls.length - 1];
+    const body = JSON.parse(payload);
+    expect(body.notification.data.onActionClick.default.url).toContain(`/t/${token}`);
+    expect(body.notification.requireInteraction).toBe(true);
+  });
+
+  it('keeps at most 3 subscriptions per entry, replacing the oldest', async () => {
+    const f = await makeQueue(t, s, {});
+    const token = (await publicJoin(t, f.queue.slug)).body.data.entryToken;
+    for (const n of [1, 2, 3, 4]) {
+      await t
+        .http()
+        .put(`/api/public/entries/${token}/push-subscription`)
+        .send({ endpoint: `https://fcm.googleapis.com/fcm/send/sub${n}`, keys: { p256dh: 'k', auth: 'a' } })
+        .expect(200);
+    }
+    const rows = await t.ds.query(`SELECT endpoint FROM push_subscription WHERE entry_id = (SELECT id FROM queue_entry WHERE queue_id = $1)`, [f.queue.id]);
+    expect(rows.map((r: any) => r.endpoint).sort()).toEqual(['https://fcm.googleapis.com/fcm/send/sub2', 'https://fcm.googleapis.com/fcm/send/sub3', 'https://fcm.googleapis.com/fcm/send/sub4']);
+    await t.http().delete(`/api/public/entries/${token}/push-subscription`).expect(200);
+    expect((await t.ds.query(`SELECT 1 FROM push_subscription WHERE tenant_id = $1`, [s.tenantId])).length).toBe(0);
+  });
+
+  it('public vapid-key and locales endpoints', async () => {
+    const v = await t.http().get('/api/public/vapid-key');
+    expect(v.status).toBe(200);
+    expect(v.body.data.publicKey).toBeTruthy();
+    const l = await t.http().get('/api/public/locales');
+    expect(l.body.data).toEqual({ supportedLocales: ['en'], defaultLocale: 'en' });
+  });
+});

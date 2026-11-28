@@ -1,0 +1,8 @@
+{
+  "notify.joined.title": "You're in line",
+  "notify.joined.body": "Your ticket is {{code}} at {{queue}}. We'll let you know when it's nearly your turn.",
+  "notify.approaching.title": "Almost your turn",
+  "notify.approaching.body": "{{code}} at {{queue}}: you're coming up soon. Please head over.",
+  "notify.ready.title": "It's your turn",
+  "notify.ready.body": "{{code}} at {{queue}}: please go to {{place}} now."
+}

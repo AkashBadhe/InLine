@@ -1,11 +1,11 @@
 {
-  "name": "fullstack-starter",
+  "name": "inline",
   "version": "1.0.0",
-  "description": "Production-ready full-stack starter template with NestJS and Angular",
+  "description": "InLine - multi-tenant digital queue management (NestJS + Angular + PostgreSQL)",
   "private": true,
   "packageManager": "pnpm@9.0.0",
   "engines": {
-    "node": ">=20.0.0",
+    "node": "^20.19.0 || ^22.12.0 || >=24.0.0",
     "pnpm": ">=9.0.0"
   },
   "scripts": {
@@ -15,19 +15,28 @@
     "build:all": "pnpm -r run build",
     "build:api": "pnpm --filter api build",
     "build:web": "pnpm --filter web build:prod",
-    "clean": "pnpm -r exec rm -rf node_modules dist .angular && rm -rf node_modules",
-    "docker:up": "docker-compose up -d",
-    "docker:down": "docker-compose down",
-    "docker:build": "docker-compose up --build -d",
-    "docker:logs": "docker-compose logs -f"
+    "test": "pnpm --filter api test && pnpm --filter web check:i18n",
+    "test:int": "pnpm --filter api test:int",
+    "db:up": "docker compose up -d postgres",
+    "db:dev-pg": "pnpm --filter api dev-pg",
+    "db:migrate": "pnpm --filter api db:migrate",
+    "db:migrate:revert": "pnpm --filter api db:migrate:revert",
+    "db:seed": "pnpm --filter api db:seed",
+    "vapid:generate": "pnpm --filter api vapid:generate",
+    "e2e:smoke": "pnpm --filter api e2e:smoke",
+    "clean": "node scripts/clean.mjs",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "docker:build": "docker compose up --build -d",
+    "docker:logs": "docker compose logs -f"
   },
   "keywords": [
+    "queue",
     "nestjs",
     "angular",
-    "mongodb",
-    "jwt",
-    "oauth",
-    "fullstack"
+    "postgresql",
+    "typeorm",
+    "pwa"
   ],
   "author": "",
   "license": "MIT"

@@ -1,0 +1,7 @@
+{
+  "task_id": "task-inline-mvp",
+  "task_description": "Build InLine MVP per .agents/tasks/plan.md (design.md rev 3 + Supabase addendum): NestJS+TypeORM+Postgres (schema inline) API, Angular dashboard + customer PWA, engine, notifications/jobs, analytics, seed, docs.",
+  "status": "pending",
+  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003", "FEAT-004"],
+  "blocked_reason": null
+}

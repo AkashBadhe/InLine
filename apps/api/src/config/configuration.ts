@@ -1,45 +1,90 @@
-export default () => ({
-  port: parseInt(process.env.PORT, 10) || 3000,
-  nodeEnv: process.env.NODE_ENV || 'development',
-  
-  database: {
-    uri: process.env.MONGODB_URI || 'mongodb://localhost:27017/nestjs-starter',
-  },
-  
-  jwt: {
-    secret: process.env.JWT_SECRET || 'your-secret-key-change-in-production',
-    accessTokenExpiry: process.env.JWT_ACCESS_EXPIRY || '15m',
-    refreshTokenExpiry: process.env.JWT_REFRESH_EXPIRY || '7d',
-  },
-  
-  oauth: {
-    google: {
-      clientId: process.env.GOOGLE_CLIENT_ID,
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-      callbackURL: process.env.GOOGLE_CALLBACK_URL || 'http://localhost:3000/api/auth/google/callback',
+const int = (v: string | undefined, d: number): number => {
+  const n = parseInt(v ?? '', 10);
+  return Number.isFinite(n) ? n : d;
+};
+const bool = (v: string | undefined, d: boolean): boolean => (v === undefined || v === '' ? d : v === 'true');
+const list = (v: string | undefined, d: string[]): string[] =>
+  v ? v.split(',').map((s) => s.trim()).filter(Boolean) : d;
+
+export default () => {
+  const isProd = process.env.NODE_ENV === 'production';
+  return {
+    port: int(process.env.PORT, 3000),
+    nodeEnv: process.env.NODE_ENV || 'development',
+    isProd,
+    publicWebUrl: process.env.PUBLIC_WEB_URL || (!isProd ? process.env.CLIENT_URL : undefined) || 'http://localhost:4200',
+
+    database: {
+      url: process.env.DATABASE_URL,
+      schema: process.env.DATABASE_SCHEMA || 'inline',
+      ssl: bool(process.env.DATABASE_SSL, false),
+      sslCa: process.env.DATABASE_SSL_CA || undefined,
+      poolMax: int(process.env.DATABASE_POOL_MAX, 5),
+      logging: bool(process.env.DB_LOGGING, false),
     },
-    github: {
-      clientId: process.env.GITHUB_CLIENT_ID,
-      clientSecret: process.env.GITHUB_CLIENT_SECRET,
-      callbackURL: process.env.GITHUB_CALLBACK_URL || 'http://localhost:3000/api/auth/github/callback',
+
+    jwt: {
+      secret: process.env.JWT_SECRET,
+      refreshSecret: process.env.JWT_REFRESH_SECRET,
+      accessTokenExpiry: process.env.JWT_ACCESS_EXPIRY || '15m',
+      refreshTokenExpiry: process.env.JWT_REFRESH_EXPIRY || '7d',
+      refreshReuseGraceSeconds: int(process.env.REFRESH_REUSE_GRACE_SECONDS, 10),
     },
-  },
-  
-  security: {
-    bcryptRounds: parseInt(process.env.BCRYPT_ROUNDS, 10) || 10,
-    rateLimitTtl: parseInt(process.env.RATE_LIMIT_TTL, 10) || 60,
-    rateLimitMax: parseInt(process.env.RATE_LIMIT_MAX, 10) || 10,
-  },
-  
-  cors: {
-    origin: process.env.CORS_ORIGIN || 'http://localhost:4200',
-    credentials: true,
-  },
-  
-  cookies: {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'strict' as const,
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-  },
-});
+
+    google: (() => {
+      const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+      const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || '').trim();
+      const callbackUrl = (process.env.GOOGLE_CALLBACK_URL || '').trim();
+      const placeholder = [clientId, clientSecret].some((v) => v.toLowerCase().startsWith('your-google'));
+      return { clientId, clientSecret, callbackUrl, enabled: !!(clientId && clientSecret && callbackUrl) && !placeholder };
+    })(),
+
+    security: {
+      bcryptRounds: int(process.env.BCRYPT_ROUNDS, 10),
+      rateLimitTtl: int(process.env.RATE_LIMIT_TTL, 60),
+      rateLimitMax: int(process.env.RATE_LIMIT_GLOBAL_MAX, 300),
+      entryTokenEncKey: process.env.ENTRY_TOKEN_ENC_KEY,
+    },
+
+    cors: {
+      origin: process.env.CORS_ORIGIN || process.env.CLIENT_URL || 'http://localhost:4200',
+      credentials: true,
+    },
+
+    push: {
+      publicKey: process.env.VAPID_PUBLIC_KEY || '',
+      privateKey: process.env.VAPID_PRIVATE_KEY || '',
+      subject: process.env.VAPID_SUBJECT || 'mailto:admin@example.com',
+      endpointAllowlist: list(process.env.PUSH_ENDPOINT_ALLOWLIST, [
+        'fcm.googleapis.com',
+        'updates.push.services.mozilla.com',
+        'web.push.apple.com',
+        '*.notify.windows.com',
+      ]),
+    },
+
+    notifications: {
+      console: bool(process.env.NOTIFICATION_CONSOLE, !isProd),
+    },
+
+    jobs: {
+      enabled: bool(process.env.JOBS_ENABLED, true),
+      pollMs: int(process.env.JOB_POLL_MS, 2000),
+      batchSize: int(process.env.JOB_BATCH_SIZE, 10),
+      sweepMs: int(process.env.JOB_SWEEP_MS, 30000),
+    },
+
+    i18n: {
+      defaultLocale: process.env.DEFAULT_LOCALE || 'en',
+      supportedLocales: list(process.env.SUPPORTED_LOCALES, ['en']),
+      defaultPhoneCountryCode: process.env.DEFAULT_PHONE_COUNTRY_CODE || '+91',
+    },
+
+    limits: {
+      branches: int(process.env.LIMIT_BRANCHES, 100),
+      queues: int(process.env.LIMIT_QUEUES, 500),
+      servicesPerQueue: int(process.env.LIMIT_SERVICES_PER_QUEUE, 200),
+      resourcesPerQueue: int(process.env.LIMIT_RESOURCES_PER_QUEUE, 500),
+    },
+  };
+};

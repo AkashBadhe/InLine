@@ -1,0 +1,29 @@
+{
+  "id": "FEAT-001",
+  "type": "feat",
+  "description": "Plan slices 1 and 2: Postgres/TypeORM foundation (schema inline, Supabase rules in plan 0.1), 3 hand-written migrations, auth + tenancy + staff/branch, and the pure queue engine with queue/entry services (join, call-next, transitions, anonymise). Mongo and OAuth removed. Must come first; later FEATs depend on it.",
+  "status": "pending",
+  "steps": [
+    "Follow plan.md section 0, 0.1, Slice 1 and Slice 2 in order; read the referenced design sections (2, 3, 4, 5, 6, 7.1, 7.1.1, 8, 12) piecewise",
+    "Root package.json/.gitignore/docker-compose.yml/.env.example (extend only); apps/api package.json deps swap, tsconfig.build.json, nest-cli.json, jest configs",
+    "config + database (typeorm.config.ts with schema/search_path/SSL/pool, migrate.ts with schema bootstrap and remote-write guard, 3 migrations incl. guarded anon/authenticated revoke), entities",
+    "common/tenancy, auth, tenant, user, branch, health modules; delete Mongo/OAuth files listed in design 2",
+    "engine/ pure module with specs, queue/ services, entries/queue-lock.repository.ts, queue-operations.service.ts, queue-read.service.ts",
+    "Write test/db.ts helper (inline_test_<rand> schema, drop on teardown, refuses supabase hosts) and the int-specs for migrations, tenancy (auth/staff/branch/queue/entry), auth-roles, queue-flow, join"
+  ],
+  "acceptance_criteria": [
+    "pnpm --filter api build exits 0",
+    "pnpm --filter api test passes (engine, utils, config, architecture specs)",
+    "pnpm --filter api test:int passes on local Postgres including migrations up/no-op/revert/up in an inline_test_* schema, with no tables in public",
+    "No mongo/mongoose/google/github strategy code remains in apps/api/src",
+    "Config validation rejects DATABASE_URL on port 6543 without printing the URL"
+  ],
+  "verification": [
+    "pnpm install",
+    "pnpm --filter api build",
+    "pnpm --filter api test",
+    "pnpm --filter api test:int (local Postgres via docker compose or apps/api/scripts/dev-pg.mjs)"
+  ],
+  "blocked_reason": null,
+  "findings": "IMPLEMENTED (slices 1 and 2). Removed Mongoose/OAuth; apps/api is now NestJS 10 + TypeORM 0.3 + pg. Added pinned deps (typeorm 0.3.20, pg 8.11.5, @nestjs/typeorm 10.0.2, typeorm-naming-strategies, @nestjs/schedule, socket.io 4.7.5, web-push 3.6.7, qrcode 1.5.3, dotenv; dev: jest 29.7, ts-jest, ts-node, supertest, socket.io-client, embedded-postgres 16.4.0-beta.14, jsqr, pngjs). .env.example extended only (DATABASE_SCHEMA=inline default, TEST_DATABASE_URL, ALLOW_REMOTE_DB_WRITES, PUBLIC_WEB_URL, JWT_REFRESH_SECRET, ENTRY_TOKEN_ENC_KEY (valid base64 of 32 bytes), VAPID_*, jobs/limits/locale vars). Single TypeORM config (typeorm.config.ts) with schema + extra.options search_path, migrate.ts creates the schema (validated identifier) before runMigrations and refuses supabase hosts unless ALLOW_REMOTE_DB_WRITES=true; port 6543 rejected in env.validation.ts; describeDb() keeps the URL/user/password out of all logs/errors. 3 hand-written SQL migrations (InitialCore, QueueEngine, NotificationsAndJobs) with composite FKs, named constraints, partial indexes and the guarded anon/authenticated revoke (schema from current_schema()). Entities for all tables. TenantScopedRepository + provideTenantRepo + architecture.spec allow-list. Auth: register (tenant+owner+Main branch+settings in one tx, slug retry), login, refresh with rotation+reuse-grace (decideRefresh), logout, JwtStrategy loads user from DB; global JwtAuthGuard honouring @Public and RolesGuard. Pure engine: types, state-machine, fcfs strategy, registry, positions, eta, approaching with specs. queue-lock.repository (lockQueue FOR NO KEY UPDATE, nextTicketNumber upsert), queue-operations (join/call-next/transitions/no-show/anonymise with queue-first lock order), queue-read. VERIFIED: pnpm --filter api build exit 0; full tsc --noEmit (tsconfig.build.json and tsconfig.json incl. tests) clean; pnpm --filter api test = 129/129 passing (engine, utils, config incl. 6543 refusal and no-URL-in-output, scrubUrl, pino serializer, architecture spec, i18n parity, notifications fake-channel). NOT YET RUN to completion: pnpm --filter api test:int (local embedded Postgres on 54329 was started and both databases created; the interactive shell wedged before the suite finished, so migrations/tenancy/queue-flow/join int-specs are written but not confirmed green in this session)."
+}

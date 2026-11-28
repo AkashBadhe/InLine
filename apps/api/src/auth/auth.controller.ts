@@ -1,231 +1,119 @@
-import {
-  Controller,
-  Post,
-  Get,
-  Body,
-  UseGuards,
-  Request,
-  Response,
-  HttpCode,
-  HttpStatus,
-} from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
-import { ApiTags, ApiOperation, ApiBearerAuth, ApiCookieAuth } from '@nestjs/swagger';
-import { Response as ExpressResponse, Request as ExpressRequest } from 'express';
+import { Body, Controller, Get, HttpCode, Logger, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AuthService } from './auth.service';
-import { JwtAuthGuard } from './guards/jwt-auth.guard';
-import { RefreshTokenGuard } from './guards/refresh-token.guard';
+import { GoogleAuthGuard } from './google/google-auth.guard';
+import { GoogleAccountService } from './google/google-account.service';
+import { GoogleProfile, GoogleSignInError } from './google/google.types';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
+import { Request, Response } from 'express';
+import { AuthService, IssuedTokens, RefreshFailure } from './auth.service';
+import { RegisterDto } from './dto/register.dto';
+import { LoginDto } from './dto/login.dto';
 import { Public } from '../common/decorators/public.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
-import { LoginDto } from './dto/login.dto';
-import { RegisterDto } from './dto/register.dto';
-import { AuthProvider } from '../user/schemas/user.schema';
+import { AuthenticatedUser } from './auth-user';
+import { limitOf } from '../common/throttle-limits';
 
-@ApiTags('Authentication')
+const COOKIE = 'refreshToken';
+
+export function cookieOptions() {
+  return {
+    httpOnly: true,
+    sameSite: 'strict' as const,
+    secure: process.env.NODE_ENV === 'production',
+    path: '/api/auth',
+  };
+}
+
+@ApiTags('auth')
 @Controller('auth')
 export class AuthController {
+  private readonly logger = new Logger(AuthController.name);
+
   constructor(
-    private readonly authService: AuthService,
-    private readonly configService: ConfigService,
+    private readonly auth: AuthService,
+    private readonly google: GoogleAccountService,
+    private readonly config: ConfigService,
   ) {}
 
+  private setCookie(res: Response, t: IssuedTokens) {
+    res.cookie(COOKIE, t.refreshToken, { ...cookieOptions(), maxAge: t.refreshMaxAgeMs });
+  }
+
   @Public()
+  @Throttle(limitOf(5))
   @Post('register')
-  @ApiOperation({ summary: 'Register a new user' })
-  @HttpCode(HttpStatus.CREATED)
-  async register(
-    @Body() registerDto: RegisterDto,
-    @Response({ passthrough: true }) res: ExpressResponse,
-  ) {
-    const result = await this.authService.register(registerDto);
-    
-    // Set refresh token in httpOnly cookie
-    this.setRefreshTokenCookie(res, result.refreshToken);
-
-    return {
-      success: true,
-      message: 'User registered successfully',
-      data: {
-        accessToken: result.accessToken,
-        user: result.user,
-      },
-    };
+  async register(@Body() dto: RegisterDto, @Res({ passthrough: true }) res: Response) {
+    const { user, tokens } = await this.auth.register(dto);
+    this.setCookie(res, tokens);
+    return { message: 'Registered', data: { user, accessToken: tokens.accessToken } };
   }
 
   @Public()
+  @Throttle(limitOf(10))
+  @HttpCode(200)
   @Post('login')
-  @ApiOperation({ summary: 'Login with email and password' })
-  @HttpCode(HttpStatus.OK)
-  async login(
-    @Body() loginDto: LoginDto,
-    @Response({ passthrough: true }) res: ExpressResponse,
-  ) {
-    const result = await this.authService.login(loginDto);
-    
-    // Set refresh token in httpOnly cookie
-    this.setRefreshTokenCookie(res, result.refreshToken);
-
-    return {
-      success: true,
-      message: 'Login successful',
-      data: {
-        accessToken: result.accessToken,
-        user: result.user,
-      },
-    };
+  async login(@Body() dto: LoginDto, @Res({ passthrough: true }) res: Response) {
+    const { user, tokens } = await this.auth.login(dto);
+    this.setCookie(res, tokens);
+    return { message: 'Logged in', data: { user, accessToken: tokens.accessToken } };
   }
 
+  /** Starts the Google flow. The guard redirects to Google (or answers 503 when not configured). */
   @Public()
-  @Post('refresh')
-  @ApiOperation({ summary: 'Refresh access token' })
-  @ApiCookieAuth('refreshToken')
-  @UseGuards(RefreshTokenGuard)
-  @HttpCode(HttpStatus.OK)
-  async refreshTokens(
-    @CurrentUser() user: any,
-    @Response({ passthrough: true }) res: ExpressResponse,
-  ) {
-    const result = await this.authService.refreshTokens(
-      user.sub,
-      user.refreshToken,
-    );
-    
-    // Set new refresh token in httpOnly cookie
-    this.setRefreshTokenCookie(res, result.refreshToken);
-
-    return {
-      success: true,
-      message: 'Token refreshed successfully',
-      data: {
-        accessToken: result.accessToken,
-      },
-    };
-  }
-
-  @Post('logout')
-  @ApiOperation({ summary: 'Logout user' })
-  @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
-  @HttpCode(HttpStatus.OK)
-  async logout(
-    @CurrentUser() user: any,
-    @Request() req: ExpressRequest,
-    @Response({ passthrough: true }) res: ExpressResponse,
-  ) {
-    const refreshToken = req.cookies?.refreshToken;
-    
-    if (refreshToken) {
-      await this.authService.logout(user.sub, refreshToken);
-    }
-    
-    // Clear refresh token cookie
-    res.clearCookie('refreshToken');
-
-    return {
-      success: true,
-      message: 'Logged out successfully',
-      data: null,
-    };
-  }
-
-  @Get('me')
-  @ApiOperation({ summary: 'Get current user' })
-  @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
-  async getCurrentUser(@CurrentUser() user: any) {
-    return {
-      success: true,
-      message: 'User retrieved successfully',
-      data: user,
-    };
-  }
-
-  // Google OAuth
-  @Public()
+  @Throttle(limitOf(20))
+  @UseGuards(GoogleAuthGuard)
   @Get('google')
-  @ApiOperation({ summary: 'Google OAuth login' })
-  @UseGuards(AuthGuard('google'))
-  async googleAuth() {
-    // Initiates Google OAuth flow
+  googleStart() {
+    // never reached: the guard redirects
   }
 
   @Public()
+  @Throttle(limitOf(20))
+  @UseGuards(GoogleAuthGuard)
   @Get('google/callback')
-  @ApiOperation({ summary: 'Google OAuth callback' })
-  @UseGuards(AuthGuard('google'))
-  async googleAuthCallback(
-    @Request() req: any,
-    @Response({ passthrough: true }) res: ExpressResponse,
-  ) {
+  async googleCallback(@Req() req: Request, @Res() res: Response) {
+    const web = this.config.get<string>('publicWebUrl');
+    const fail = (code: string) => res.redirect(302, `${web}/login?error=${code}`);
+    const profile = req.user as GoogleProfile | null;
+    if (!profile) return fail('oauth_failed');
     try {
-      // req.user is already the tokens object set by GoogleStrategy
-      const result = req.user;
-
-      if (!result?.accessToken) {
-        throw new Error('OAuth login failed: no token returned from strategy');
-      }
-
-      // Set refresh token in httpOnly cookie
-      this.setRefreshTokenCookie(res, result.refreshToken);
-
-      // Redirect to frontend with access token
-      const clientUrl = this.configService.get<string>('cors.origin');
-      res.redirect(`${clientUrl}/auth/callback?token=${result.accessToken}`);
-      return;
-    } catch (error: any) {
-      const clientUrl = this.configService.get<string>('cors.origin');
-      const message = encodeURIComponent(error?.message || 'OAuth login failed');
-      res.redirect(`${clientUrl}/auth/callback?error=${message}`);
-      return;
+      const { tokens } = await this.google.signIn(profile);
+      this.setCookie(res, tokens);
+      return res.redirect(302, `${web}/auth/callback`);
+    } catch (err) {
+      if (err instanceof GoogleSignInError) return fail(err.code);
+      this.logger.warn('Google sign-in failed');
+      return fail('oauth_failed');
     }
   }
 
-  // GitHub OAuth
   @Public()
-  @Get('github')
-  @ApiOperation({ summary: 'GitHub OAuth login' })
-  @UseGuards(AuthGuard('github'))
-  async githubAuth() {
-    // Initiates GitHub OAuth flow
-  }
-
-  @Public()
-  @Get('github/callback')
-  @ApiOperation({ summary: 'GitHub OAuth callback' })
-  @UseGuards(AuthGuard('github'))
-  async githubAuthCallback(
-    @Request() req: any,
-    @Response({ passthrough: true }) res: ExpressResponse,
-  ) {
+  @HttpCode(200)
+  @Post('refresh')
+  async refresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     try {
-      // req.user is already the tokens object set by GithubStrategy
-      const result = req.user;
-
-      if (!result?.accessToken) {
-        throw new Error('OAuth login failed: no token returned from strategy');
-      }
-
-      // Set refresh token in httpOnly cookie
-      this.setRefreshTokenCookie(res, result.refreshToken);
-
-      // Redirect to frontend with access token
-      const clientUrl = this.configService.get<string>('cors.origin');
-      res.redirect(`${clientUrl}/auth/callback?token=${result.accessToken}`);
-      return;
-    } catch (error: any) {
-      const clientUrl = this.configService.get<string>('cors.origin');
-      const message = encodeURIComponent(error?.message || 'OAuth login failed');
-      res.redirect(`${clientUrl}/auth/callback?error=${message}`);
-      return;
+      const { user, tokens } = await this.auth.refresh(req.cookies?.[COOKIE]);
+      this.setCookie(res, tokens);
+      return { message: 'Refreshed', data: { user, accessToken: tokens.accessToken } };
+    } catch (err) {
+      if (err instanceof RefreshFailure && err.clearCookie) res.clearCookie(COOKIE, cookieOptions());
+      throw err;
     }
   }
 
-  /**
-   * Helper method to set refresh token cookie
-   */
-  private setRefreshTokenCookie(res: ExpressResponse, refreshToken: string) {
-    const cookieOptions = this.configService.get('cookies');
-    res.cookie('refreshToken', refreshToken, cookieOptions);
+  @Public()
+  @HttpCode(200)
+  @Post('logout')
+  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    await this.auth.logout(req.cookies?.[COOKIE]);
+    res.clearCookie(COOKIE, cookieOptions());
+    return { message: 'Logged out', data: null };
+  }
+
+  @ApiBearerAuth()
+  @Get('me')
+  me(@CurrentUser() user: AuthenticatedUser) {
+    return this.auth.me(user.tenantId, user.userId);
   }
 }

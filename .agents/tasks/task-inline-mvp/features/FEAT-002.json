@@ -1,0 +1,30 @@
+{
+  "id": "FEAT-002",
+  "type": "feat",
+  "description": "Plan slices 3, 4 and 7 (API part): dashboard + public REST controllers, throttling, Socket.IO gateway, Postgres job queue with scheduler/reaper, notification channels (web-push + console), i18n service, VAPID script, analytics endpoints. Depends on FEAT-001.",
+  "status": "pending",
+  "findings_note": "IMPLEMENTED (API parts of slices 3, 4 and 7). entries.controller (dashboard actions), public/ (PublicResolver, PublicController, PublicEntryService, per-token AppThrottlerGuard + resolvable limits via THROTTLE_RELAX, GET /public/locales and /public/vapid-key, queue summary with state/nowServing/estimatedWaitMinutes, per-entry manifest). realtime: QueueEventsBus, RealtimeGateway (Socket.IO /ws, staff sockets by JWT with exp-timer + queue rooms, customer sockets by entry token in entry:<id> rooms, 10 connects/min, queue:subscribe NOT_FOUND cross-tenant) and RealtimeBroadcaster (post-commit, 150ms debounce, snapshot + per-entry updates, deleted disconnect). main.ts hardened (helmet Referrer-Policy no-referrer, cookie-parser, CORS from CORS_ORIGIN, trust proxy in prod, ASCII banner, Swagger 'InLine API', URL-redacting fatal handler). jobs/: JobQueue interface + PostgresJobQueue (SKIP LOCKED claim, enqueue with dedupe, two/three-statement reaper, cancelPendingByEntry/ByQueue), JobRunnerService (@Interval poller + sweeper, JOBS_ENABLED=false in tests), handlers (maintenance.cleanup, queue.evaluate via QueueEvaluationService with lastEta change-detection map, queue.noshow, notification.deliver), maintenance.sql.ts (only cross-tenant SQL). notifications/: NotificationChannel interface + NOTIFICATION_CHANNELS multi-provider, web-push.channel (allow-listed endpoints via push-endpoint.ts, AES-256-GCM token_enc via entry-token-crypto.ts, 410 cleanup, backoff), console.channel, NotificationService (idempotent enqueue via ON CONFLICT, reconcile, settings filtering). i18n/ service + en.json. analytics/ sql+service+controller (summary, hourly in tenant tz, daily, range<=366, abandonment/no-show). apps/api/scripts/generate-vapid.js. VERIFIED: build exit 0, full tsc clean, unit suite green incl. push-endpoint matcher, EntryTokenCrypto round-trip/tamper, backoff calc, refresh-grace, fake-third-channel and idempotency. NOT YET RUN to completion: int-specs (public-throttle, jobs, notifications, system-jobs, analytics, realtime gateway) are written but the shell wedged before they finished; `pnpm vapid:generate` not executed this session.",
+  "steps": [
+    "Follow plan.md Slice 3, Slice 4 and Slice 7 (API part); read design sections 6.2, 7, 9, 10, 11, 12, 15 piecewise",
+    "entries.controller, public/ controllers + resolver + AppThrottlerGuard, realtime bus/gateway/broadcaster, main.ts hardening (helmet Referrer-Policy, cookie-parser, CORS, trust proxy)",
+    "jobs/ (JobQueue interface, postgres-job-queue with SKIP LOCKED, two-statement reaper, runner, handlers, maintenance.sql.ts), notifications/ (channel interface, web-push, console, delivery handler with idempotency/backoff/410), i18n/en.json, apps/api/scripts/generate-vapid.js",
+    "analytics/ sql+service+controller",
+    "int-specs: public-throttle, jobs, notifications, system-jobs, analytics, gateway cases"
+  ],
+  "acceptance_criteria": [
+    "pnpm --filter api build exits 0",
+    "pnpm --filter api test and test:int pass on local Postgres",
+    "Two concurrent job runners process 50 jobs exactly once each",
+    "A fake third NotificationChannel registers without engine changes",
+    "Public entry endpoints never return other customers' names or phones; staff socket for tenant A cannot subscribe to tenant B queue",
+    "pnpm vapid:generate prints a key pair"
+  ],
+  "verification": [
+    "pnpm --filter api build",
+    "pnpm --filter api test",
+    "pnpm --filter api test:int",
+    "pnpm vapid:generate"
+  ],
+  "blocked_reason": null,
+  "findings": ""
+}

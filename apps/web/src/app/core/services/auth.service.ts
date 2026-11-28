@@ -162,29 +162,28 @@ export class AuthService {
   }
 
   /**
-   * OAuth login (Google/GitHub)
+   * OAuth login (Google): full-page navigation to the API, which redirects to Google.
    */
-  loginWithOAuth(provider: 'google' | 'github'): void {
+  loginWithOAuth(provider: 'google'): void {
     window.location.href = environment.oauth[`${provider}Url`];
   }
 
   /**
-   * Handle OAuth callback
+   * Finish OAuth sign-in. The API set the httpOnly refresh cookie before redirecting here,
+   * so exchange it for `{ user, accessToken }` and store the session like email login.
    */
-  handleOAuthCallback(token: string): void {
-    this.accessTokenSubject.next(token);
-    localStorage.setItem('accessToken', token);
-    
-    // Fetch user details
-    this.getCurrentUser().subscribe({
-      next: () => this.router.navigate(['/dashboard']),
-      error: () => {
-        this.clearSession();
-        this.router.navigate(['/login'], {
-          queryParams: { error: 'Authentication failed. Please try again.' },
-        });
-      },
-    });
+  completeOAuthLogin(): Observable<AuthResponse> {
+    return this.http
+      .post<AuthResponse>(`${this.apiUrl}/refresh`, {}, { withCredentials: true })
+      .pipe(
+        tap((response) => {
+          if (response.success && response.data?.accessToken && response.data?.user) {
+            this.setSession(response.data.accessToken, response.data.user);
+          } else {
+            throw new Error('OAuth sign-in failed');
+          }
+        })
+      );
   }
 
   /**

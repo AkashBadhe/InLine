@@ -3,6 +3,5 @@ export const environment = {
   apiUrl: '/api',
   oauth: {
     googleUrl: '/api/auth/google',
-    githubUrl: '/api/auth/github',
   },
 };

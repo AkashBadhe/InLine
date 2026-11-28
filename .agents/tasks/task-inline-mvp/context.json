@@ -1,0 +1,26 @@
+{
+  "project_type": "pnpm monorepo: apps/api (NestJS 10 + TypeORM 0.3 + PostgreSQL) and apps/web (Angular 21 PWA)",
+  "language": "TypeScript",
+  "build_system": "pnpm 9 workspaces (shamefully-hoist=false, engine-strict); api via nest build with tsconfig.build.json; web via @angular/build:application (esbuild); packages named api and web",
+  "test_framework": "jest + ts-jest (unit: *.spec.ts, integration: *.int-spec.ts with real Postgres); web: node script apps/web/scripts/check-i18n.mjs (no karma)",
+  "build_command": "pnpm build:api && pnpm build:web (pnpm --filter api build; pnpm --filter web build:prod)",
+  "test_command": "pnpm --filter api test; pnpm --filter api test:int (needs TEST_DATABASE_URL, local Postgres); pnpm --filter web check:i18n",
+  "verification_instructions": "Read c:/akash-workspace/InLine/.agents/tasks/plan.md (section 0.1 Supabase rules, slices, Final verification) and design.md sections referenced there (read in sections; the file is ~147KB). Verify each slice with the listed commands.",
+  "snapshot_or_generated_files": null,
+  "environment_constraints": "Windows cmd/PowerShell; use absolute paths. NEVER print/log/echo/copy DATABASE_URL from .env and do not read .env. Do NOT run migrations/seed/tests against the Supabase DB (hosts *.supabase.co/.com); use local docker Postgres (docker info to check) or embedded-postgres (apps/api/scripts/dev-pg.mjs) via TEST_DATABASE_URL/DATABASE_URL shell env. Never use port 6543. Do not commit, do not push. Start servers as background processes and stop them with taskkill /T /F. .env.example may only be extended.",
+  "contribution_requirements": "No README/AGENTS conflicts found beyond the plan. Pin new dependencies with pnpm add -E. No secrets in committed files.",
+  "key_patterns": "Starter keeps ConfigModule, nestjs-pino, helmet, throttler, swagger, HttpExceptionFilter, interceptors, @Public/@CurrentUser. Tenancy: tenant_id on every table + tenant-scoped repository + *.resolver.ts allow-list + architecture spec. Hand-written SQL migrations using search_path (schema inline). Engine is pure (no Nest imports) with injected Clock. Raw SQL only in *.sql.ts, *.repository.ts, *.resolver.ts, postgres-job-queue.ts, maintenance.sql.ts, http-exception.filter.ts.",
+  "relevant_files": [
+    "c:/akash-workspace/InLine/.agents/tasks/plan.md",
+    "c:/akash-workspace/InLine/.agents/tasks/design.md",
+    "c:/akash-workspace/InLine/.agents/tasks/task.md",
+    "c:/akash-workspace/InLine/.env.example",
+    "c:/akash-workspace/InLine/package.json",
+    "c:/akash-workspace/InLine/docker-compose.yml",
+    "c:/akash-workspace/InLine/apps/api/package.json",
+    "c:/akash-workspace/InLine/apps/api/src",
+    "c:/akash-workspace/InLine/apps/web/angular.json",
+    "c:/akash-workspace/InLine/apps/web/src/app"
+  ],
+  "directory_structure": "apps/api/src (config, database, common, auth, tenant, user, branch, queue, engine, entries, public, realtime, notifications, jobs, analytics, i18n, health); apps/api/scripts; apps/api/test; apps/web/src/app (core, features/auth, features/dashboard, features/customer); apps/web/scripts; docs/; .agents/tasks/"
+}

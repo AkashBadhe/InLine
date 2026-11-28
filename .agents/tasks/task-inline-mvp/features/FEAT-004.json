@@ -1,0 +1,27 @@
+{
+  "id": "FEAT-004",
+  "type": "feat",
+  "description": "Plan slice 8 and the Final verification section: seed, e2e smoke + dev-pg scripts, README, docs/architecture.md, rebrand, then run the full local verification including API+WS e2e with background servers. Depends on FEAT-001..003.",
+  "status": "pending",
+  "steps": [
+    "Implement database/seed.ts, apps/api/scripts/e2e-smoke.mjs and dev-pg.mjs, root scripts (db:*, e2e:smoke, vapid:generate)",
+    "Rewrite README (Windows, Supabase rules from plan 0.1, local Postgres alternative, demo logins, iOS push note) and write docs/architecture.md; rebrand strings",
+    "Execute plan.md 'Final verification' steps 1-8 on LOCAL Postgres only; record commands and results (no secrets) in this file's findings",
+    "Start API and web as background processes, run pnpm e2e:smoke, stop with taskkill /T /F, confirm ports 3000/4200 free, delete .tmp"
+  ],
+  "acceptance_criteria": [
+    "pnpm e2e:smoke passes all steps against local Postgres",
+    "Seed run twice leaves identical row counts",
+    "docker compose config validates with a copy of .env.example",
+    "No log or doc contains the DATABASE_URL value or an entry token",
+    "Findings list what could not be verified (real push on devices, HTTPS, real Supabase)"
+  ],
+  "verification": [
+    "pnpm build:api && pnpm build:web",
+    "pnpm --filter api test && pnpm --filter api test:int && pnpm --filter web check:i18n",
+    "pnpm db:migrate twice, pnpm db:seed twice on local DB",
+    "pnpm e2e:smoke with API and web started as background processes, then stopped"
+  ],
+  "blocked_reason": null,
+  "findings": ""
+}

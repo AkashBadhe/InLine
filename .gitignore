@@ -43,6 +43,11 @@ coverage/
 *.tgz
 .cache/
 
+# InLine local state
+.tmp/
+.pgdata/
+apps/api/dist/
+
 # Angular
 .angular/
 apps/web/.angular/

@@ -1,9 +1,4 @@
-import {
-  Injectable,
-  NestInterceptor,
-  ExecutionContext,
-  CallHandler,
-} from '@nestjs/common';
+import { Injectable, NestInterceptor, ExecutionContext, CallHandler, StreamableFile } from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 
@@ -14,21 +9,14 @@ export interface Response<T> {
 }
 
 @Injectable()
-export class TransformInterceptor<T>
-  implements NestInterceptor<T, Response<T>>
-{
-  intercept(
-    context: ExecutionContext,
-    next: CallHandler,
-  ): Observable<Response<T>> {
+export class TransformInterceptor<T> implements NestInterceptor<T, Response<T>> {
+  intercept(context: ExecutionContext, next: CallHandler): Observable<Response<T>> {
+    if (context.getType() !== 'http') return next.handle();
     return next.handle().pipe(
       map((data) => {
-        // If data is already in the standard format, return as is
-        if (data && typeof data === 'object' && 'success' in data) {
-          return data;
-        }
-
-        // Otherwise, wrap in standard format
+        // Binary payloads (QR download) and pre-wrapped responses pass through untouched
+        if (data instanceof StreamableFile || Buffer.isBuffer(data)) return data;
+        if (data && typeof data === 'object' && 'success' in data) return data;
         return {
           success: true,
           message: data?.message || 'Operation successful',

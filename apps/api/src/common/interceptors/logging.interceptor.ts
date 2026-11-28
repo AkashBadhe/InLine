@@ -1,36 +1,24 @@
-import {
-  Injectable,
-  NestInterceptor,
-  ExecutionContext,
-  CallHandler,
-  Logger,
-} from '@nestjs/common';
+import { Injectable, NestInterceptor, ExecutionContext, CallHandler, Logger } from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { tap } from 'rxjs/operators';
+import { scrubUrl } from '../util/scrub-url';
 
+/** Logs method, scrubbed URL, status and duration only (no bodies, no tokens, no customer data). */
 @Injectable()
 export class LoggingInterceptor implements NestInterceptor {
   private readonly logger = new Logger('HTTP');
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
+    if (context.getType() !== 'http') return next.handle();
     const request = context.switchToHttp().getRequest();
-    const { method, url, body } = request;
-    const userAgent = request.get('user-agent') || '';
+    const { method } = request;
+    const url = scrubUrl(request.originalUrl ?? request.url);
     const now = Date.now();
-
-    this.logger.log(
-      `${method} ${url} - ${userAgent} - ${JSON.stringify(body)}`,
-    );
 
     return next.handle().pipe(
       tap(() => {
-        const response = context.switchToHttp().getResponse();
-        const { statusCode } = response;
-        const delay = Date.now() - now;
-
-        this.logger.log(
-          `${method} ${url} - ${statusCode} - ${delay}ms`,
-        );
+        const { statusCode } = context.switchToHttp().getResponse();
+        this.logger.log(`${method} ${url} - ${statusCode} - ${Date.now() - now}ms`);
       }),
     );
   }
