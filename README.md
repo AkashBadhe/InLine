@@ -7,7 +7,7 @@ A production-ready full-stack application template with **NestJS**, **MongoDB**,
 ### Backend (NestJS)
 - ✅ MongoDB with Mongoose ODM
 - ✅ JWT-based authentication with refresh token rotation
-- ✅ OAuth integration (Google + GitHub)
+- ✅ Google sign-in
 - ✅ Role-based access control (RBAC)
 - ✅ HttpOnly cookie authentication
 - ✅ Config module with environment variables
@@ -25,7 +25,7 @@ A production-ready full-stack application template with **NestJS**, **MongoDB**,
 - ✅ Standalone components architecture
 - ✅ Functional guards and interceptors
 - ✅ Auth module with login/register
-- ✅ OAuth login integration (Google + GitHub)
+- ✅ Google sign-in
 - ✅ HTTP interceptor for JWT
 - ✅ Auth guard + Role guard
 - ✅ Token refresh mechanism
@@ -169,11 +169,6 @@ GOOGLE_CLIENT_ID=your-google-client-id
 GOOGLE_CLIENT_SECRET=your-google-client-secret
 GOOGLE_CALLBACK_URL=http://localhost:3000/api/auth/google/callback
 
-# OAuth - GitHub
-GITHUB_CLIENT_ID=your-github-client-id
-GITHUB_CLIENT_SECRET=your-github-client-secret
-GITHUB_CALLBACK_URL=http://localhost:3000/api/auth/github/callback
-
 # Frontend
 CLIENT_URL=http://localhost:4200
 
@@ -257,23 +252,21 @@ pnpm docker:build
 pnpm docker:logs
 ```
 
-## 🔐 OAuth Setup
+## 🔐 Enable Google sign-in
 
-### Google OAuth
+1. Run `pnpm db:migrate` once (migration `1700000000004-UserOAuthColumns` adds `provider`, `provider_id`, `email_verified` to `app_user`).
+2. In [Google Cloud Console](https://console.cloud.google.com/) open APIs & Services, configure the OAuth consent screen (scopes `openid`, `email`, `profile`).
+3. Credentials > Create credentials > OAuth client ID > Web application. Add the Authorized redirect URI `http://localhost:3000/api/auth/google/callback` (it must equal `GOOGLE_CALLBACK_URL`).
+4. Put `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL` in `.env` and restart the API.
 
-1. Go to [Google Cloud Console](https://console.cloud.google.com/)
-2. Create a new project or select existing
-3. Enable Google+ API
-4. Create OAuth 2.0 credentials
-5. Add authorized redirect URI: `http://localhost:3000/api/auth/google/callback`
-6. Copy Client ID and Client Secret to `.env`
-
-### GitHub OAuth
-
-1. Go to [GitHub Developer Settings](https://github.com/settings/developers)
-2. Create new OAuth App
-3. Set Authorization callback URL: `http://localhost:3000/api/auth/github/callback`
-4. Copy Client ID and Client Secret to `.env`
+How it behaves:
+- "Continue with Google" on the login and register pages goes to `GET /api/auth/google`. The callback sets the usual httpOnly refresh cookie and redirects to `<CLIENT_URL>/auth/callback`, which exchanges it for a session. No token is put in the URL.
+- Only Google accounts with a verified email are accepted.
+- An existing user with the same email is signed in and linked to the Google account (no duplicate). If that account's email had not been verified before, its existing refresh tokens are revoked and its password is replaced with a random one when it is linked, because email registration does not verify addresses and whoever registered the address first may not own it. That user then signs in with Google only (there is no password reset yet). Accounts whose email was already verified keep their password.
+- A new email gets its own business ("<First name>'s Business") with the user as owner, created by the same code path as email registration.
+- Disabled users cannot sign in.
+- Staff invitations do not exist in this project, so there is no invite-acceptance step.
+- If the GOOGLE_* variables are blank or placeholders, the API still starts, `GET /api/auth/google` returns 503 `GOOGLE_NOT_CONFIGURED`, and errors in the flow redirect to `/login?error=<code>`.
 
 ## 📚 API Documentation
 
@@ -288,8 +281,8 @@ Once the backend is running, visit:
 - `POST /api/auth/refresh` - Refresh access token
 - `POST /api/auth/logout` - Logout user
 - `GET /api/auth/me` - Get current user
-- `GET /api/auth/google` - Google OAuth login
-- `GET /api/auth/github` - GitHub OAuth login
+- `GET /api/auth/google` - Start Google sign-in
+- `GET /api/auth/google/callback` - Google redirect target
 
 #### Users
 - `GET /api/users` - Get all users (Admin only)

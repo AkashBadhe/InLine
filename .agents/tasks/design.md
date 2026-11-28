@@ -247,6 +247,8 @@ Staff management (`/api/staff`, see 7.1). Rules, enforced in `StaffService`:
 
 ### 5.4 OAuth decision
 
+> Update: Google sign-in was added back at the user's request (GitHub stays removed). Rules: verified Google email only; an existing user with that email is linked (refresh tokens revoked if the email was not verified before); otherwise a new tenant is created with the user as owner via `AuthService.createTenantWithOwner` (the email-registration path); disabled users are rejected; no invitation model exists, so there is no invite step. Columns come from migration `1700000000004-UserOAuthColumns`. See `.agents/tasks/google-auth/plan.md`.
+
 Google and GitHub strategies, their controller routes, the `provider`/`providerId` columns, the web `oauth-callback` component and the related env vars and config are **deleted**. They have no tenant-onboarding semantics (which tenant does a Google login belong to?), and keeping dead credentials in config is a risk. If OAuth sign-in is wanted later, it is added as an invite-bound login for existing users, noted in architecture.md.
 
 ## 6. API module layout (`apps/api/src`)

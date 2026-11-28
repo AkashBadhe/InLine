@@ -19,8 +19,9 @@ import { GoogleProfile, GoogleSignInError } from './google.types';
  * email_verified = true) instead of creating a duplicate. Local registration does not verify email, so
  * a squatter could have pre-registered a victim's address with a password of their own. To limit that,
  * when we link an account whose email was NOT yet verified, all of its refresh tokens are revoked so
- * any session the squatter holds dies. The squatter's password is kept (no reset flow exists to restore
- * the legitimate email user), which is a known residual risk: add email verification / password reset.
+ * any session the squatter holds dies, and its password hash is replaced with a random one so the squatter
+ * cannot log in again. That user becomes Google-only (no reset flow exists). Accounts whose email was
+ * already verified keep their password.
  *
  * Staff invitations: the project has no invitation model (staff are created directly with a password
  * by StaffService), so "accept pending invite" is intentionally not implemented.
@@ -82,20 +83,23 @@ export class GoogleAccountService {
       lastLoginAt: this.clock.now(),
     };
     if (user.provider === 'local') patch.provider = 'google';
+    // Unverified local account: whoever set its password may not be the mailbox owner, so replace it.
+    if (!wasVerified) patch.passwordHash = await this.randomPasswordHash();
     await this.users.update(user.tenantId, user.id, patch);
     Object.assign(user, patch);
     if (!wasVerified) await this.auth.revokeAllForUser(user.tenantId, user.id);
     return user;
   }
 
+  private randomPasswordHash(): Promise<string> {
+    return bcrypt.hash(randomBytes(32).toString('hex'), this.config.get<number>('security.bcryptRounds'));
+  }
+
   private async createNew(profile: GoogleProfile): Promise<User> {
     const first = (profile.givenName || profile.displayName.split(/\s+/)[0] || '').trim();
     const businessName = (first ? `${first}'s Business` : 'My Business').slice(0, 120);
     const ownerName = (profile.displayName || profile.email.split('@')[0]).slice(0, 120);
-    const passwordHash = await bcrypt.hash(
-      randomBytes(32).toString('hex'),
-      this.config.get<number>('security.bcryptRounds'),
-    );
+    const passwordHash = await this.randomPasswordHash();
     return this.auth.createTenantWithOwner({
       businessName,
       ownerName,

@@ -73,6 +73,21 @@ describe('GoogleAccountService', () => {
     expect(s.auth.revokeAllForUser).toHaveBeenCalledWith('t1', 'u1');
   });
 
+  it('replaces the password hash only when linking an unverified account', async () => {
+    const unverified = setup();
+    unverified.lookup.userByEmail.mockResolvedValue(baseUser({ emailVerified: false, passwordHash: 'old-hash' }));
+    await unverified.svc.signIn(profile());
+    const patch = unverified.users.update.mock.calls[0][2];
+    expect(patch.passwordHash).toEqual(expect.any(String));
+    expect(patch.passwordHash).not.toBe('old-hash');
+    expect(patch.emailVerified).toBe(true);
+
+    const verified = setup();
+    verified.lookup.userByEmail.mockResolvedValue(baseUser({ emailVerified: true, passwordHash: 'old-hash' }));
+    await verified.svc.signIn(profile());
+    expect(verified.users.update.mock.calls[0][2]).not.toHaveProperty('passwordHash');
+  });
+
   it('creates a new tenant with the user as owner through the shared path', async () => {
     const s = setup();
     await s.svc.signIn(profile());
