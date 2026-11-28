@@ -24,9 +24,9 @@ function Fail($msg) { Write-Host "ERROR: $msg" -ForegroundColor Red; exit 1 }
 
 # 1. Azure login
 Write-Host "`n[1/5] Checking Azure login..." -ForegroundColor Cyan
-$sub = az account show --query name -o tsv 2>$null
-if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($sub)) { Fail "Not logged in. Run: az login" }
-Write-Host "      Subscription: $sub" -ForegroundColor Green
+$sub = az account show --query "{name:name, id:id}" -o json 2>$null | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or -not $sub) { Fail "Not logged in. Run: az login" }
+Write-Host "      Logged in. Terraform targets the subscription_id set in environments\$Env.tfvars." -ForegroundColor Green
 
 # 2. Var files
 $envVarFile     = Join-Path $ScriptDir "environments\$Env.tfvars"

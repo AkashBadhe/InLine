@@ -23,4 +23,6 @@ terraform {
 
 provider "azurerm" {
   features {}
+  # Pinned per environment (both Visual Studio subscriptions have the same display name).
+  subscription_id = var.subscription_id
 }

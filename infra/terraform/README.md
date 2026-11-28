@@ -21,14 +21,15 @@ az login
 az account set --subscription "<your subscription>"
 ```
 
-The shared plan must be **Linux, B1 or higher**: F1 has a 60 CPU-minute daily quota, no always-on (background jobs stop when idle) and no custom domains. One-time upgrade (also applies to the other app on the plan, about $13/month):
+Dev reuses the cashflow dev resource group `rg-cashflow-tf-dev` and its plan `asp-cashflow-tf-dev`. The plan must be **Linux, B1 or higher** (F1 has a 60 CPU-minute daily quota, no always-on and no custom domains). Check it with:
 
 ```powershell
-az appservice plan show   -g rg-fincalc-dev -n asp-fincalc-dev --query "{sku:sku.name, linux:reserved}" -o table
-az appservice plan update -g rg-fincalc-dev -n asp-fincalc-dev --sku B1
+az appservice plan show -g rg-cashflow-tf-dev -n asp-cashflow-tf-dev --query "{sku:sku.name, linux:reserved, location:location}" -o table
 ```
 
-`deploy.ps1` stops at the plan step with this command in the error message if the plan is still F1.
+`deploy.ps1` stops at the plan step with an explanation if the plan is not Linux B1+.
+
+> That resource group is managed by the cash-book-app Terraform, which allows deleting the group even when it contains resources. Running `terraform destroy` for cashflow dev would also delete the InLine apps in it. Ordinary cashflow applies leave them alone (Terraform only touches resources in its own state).
 
 ## Deploy
 

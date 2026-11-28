@@ -7,9 +7,13 @@ environment   = "dev"
 project       = "inline"
 unique_suffix = "akash2026"
 
-# Existing resources to reuse (Terraform only reads these)
-resource_group_name   = "rg-fincalc-dev"
-app_service_plan_name = "asp-fincalc-dev"
+# Subscription that holds rg-cashflow-tf-dev (both VS subscriptions share a display name)
+subscription_id = "331cbf42-fc77-4a51-8f29-757276f71cb1"
+
+# Existing resources to reuse (Terraform only reads these).
+# The cashflow dev resource group and its B1 Linux plan (created by the cash-book-app Terraform).
+resource_group_name   = "rg-cashflow-tf-dev"
+app_service_plan_name = "asp-cashflow-tf-dev"
 
 static_web_app_location = "eastasia"
 

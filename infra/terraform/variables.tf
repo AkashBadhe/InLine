@@ -14,6 +14,15 @@ variable "environment" {
   }
 }
 
+variable "subscription_id" {
+  description = "Azure subscription that holds resource_group_name (not a secret)."
+  type        = string
+  validation {
+    condition     = can(regex("^[0-9a-fA-F-]{36}$", var.subscription_id))
+    error_message = "subscription_id must be a subscription GUID."
+  }
+}
+
 variable "project" {
   description = "Short project name used in resource names."
   type        = string
