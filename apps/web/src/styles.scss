@@ -141,19 +141,51 @@ code {
   background: var(--ds-bg);
   color: var(--ds-text);
 
+  /* top bar: brand (logo + business) | nav | spacer | account | sign out.
+     Every flexible item has min-width: 0 so long names shrink with an ellipsis instead of overflowing. */
   .ds-top {
-    display: flex; align-items: center; gap: 16px; padding: 0 20px; height: 56px;
+    display: flex; align-items: center; gap: 12px; padding: 8px 20px; min-height: 60px;
     background: #fff; border-bottom: 1px solid var(--ds-border); position: sticky; top: 0; z-index: 10;
   }
-  .ds-logo { font-weight: 800; color: var(--ds-brand); font-size: 1.15rem; text-decoration: none; }
-  .ds-biz { color: var(--ds-muted); font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ds-nav { display: flex; gap: 4px; margin-left: 8px; }
-  .ds-nav a { padding: 6px 12px; border-radius: 8px; color: var(--ds-muted); text-decoration: none; font-weight: 500; }
+  .ds-brand {
+    display: flex; flex-direction: column; justify-content: center; line-height: 1.15;
+    min-width: 0; flex: 0 1 auto; max-width: 40%; text-decoration: none;
+  }
+  .ds-logo { font-weight: 800; color: var(--ds-brand); font-size: 1.15rem; }
+  .ds-biz {
+    color: var(--ds-muted); font-size: 0.78rem; font-weight: 500;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .ds-nav { display: flex; gap: 4px; flex-shrink: 0; }
+  .ds-nav a { padding: 6px 12px; border-radius: 8px; color: var(--ds-muted); text-decoration: none; font-weight: 500; white-space: nowrap; }
   .ds-nav a.active, .ds-nav a:hover { background: #f0fdfa; color: var(--ds-brand); }
-  .ds-spacer { flex: 1; }
-  .ds-user { color: var(--ds-muted); font-size: 0.85rem; }
+  .ds-spacer { flex: 1 1 0; min-width: 0; }
+
+  .ds-account { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 auto; }
+  .ds-avatar {
+    flex-shrink: 0; width: 32px; height: 32px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: #ccfbf1; color: var(--ds-brand-dark); font-weight: 700; font-size: 0.8rem;
+  }
+  .ds-account-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+  .ds-account-name {
+    font-size: 0.85rem; font-weight: 600; color: var(--ds-text); max-width: 180px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .ds-account-role { font-size: 0.72rem; color: var(--ds-muted); text-transform: capitalize; }
+  .ds-top > .ds-btn { flex-shrink: 0; }
+
+  @media (max-width: 640px) {
+    .ds-top { padding: 8px 12px; gap: 8px; }
+    .ds-brand { max-width: 45%; }
+    .ds-nav a { padding: 6px 10px; }
+    .ds-account-text { display: none; } /* initials only; full name in the tooltip */
+  }
 
   .ds-main { max-width: 1200px; margin: 0 auto; padding: 24px 20px 48px; }
+  @media (max-width: 640px) {
+    .ds-main { padding: 16px 12px 40px; }
+  }
   .ds-page-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
   .ds-page-head h1 { font-size: 1.5rem; margin: 0; }
   .ds-page-head .ds-sub { color: var(--ds-muted); margin: 2px 0 0; font-size: 0.9rem; }
@@ -228,6 +260,103 @@ code {
   .ds-link-box { display: flex; gap: 6px; }
   .ds-link-box input { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--ds-border); border-radius: 6px; font-size: 0.8rem; color: var(--ds-muted); }
   .ds-qr { width: 200px; height: 200px; display: block; margin: 0 auto 12px; image-rendering: pixelated; }
+  .ds-qr-lg { width: min(280px, 70vw); height: auto; aspect-ratio: 1; }
+  .ds-share { max-width: 380px; text-align: center; }
+  .ds-share h2 { margin-bottom: 12px; }
+  .ds-share .ds-modal-foot { justify-content: center; flex-wrap: wrap; }
+
+  .ds-board-single { grid-template-columns: 1fr; }
+
+  /* ---- queue entry rows ----
+     Every row: [code] [name + chips] [time · main button · ⋯]
+     Called rows add a second line with Start / Served on narrow cards;
+     on wide cards (>= 560px) those sit on the same line. */
+  .ds-list { container-type: inline-size; }
+  /* lift the list that has an open ⋯ menu above the cards after it */
+  .ds-list:has(.ds-menu) { position: relative; z-index: 31; }
+  .ds-entry {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr) auto;
+    grid-template-areas: 'code who side';
+    column-gap: 10px; row-gap: 6px; align-items: center;
+    padding: 9px 0; border-top: 1px solid var(--ds-border);
+  }
+  .ds-entry-actions { grid-template-areas: 'code who side' 'code actions actions'; }
+  .ds-list > h2 + .ds-entry { border-top: none; padding-top: 2px; }
+  .ds-entry > .ds-code { grid-area: code; align-self: start; min-width: 0; padding-top: 1px; }
+  .ds-entry > .ds-who { grid-area: who; min-width: 0; }
+  .ds-entry > .ds-side { grid-area: side; display: flex; align-items: center; gap: 6px; align-self: start; }
+  .ds-entry > .ds-actions { grid-area: actions; justify-content: flex-start; }
+  @container (min-width: 560px) {
+    .ds-entry-actions {
+      grid-template-columns: 56px minmax(0, 1fr) auto auto;
+      grid-template-areas: 'code who actions side';
+    }
+    .ds-entry > .ds-actions { justify-content: flex-end; }
+    .ds-entry > .ds-code, .ds-entry > .ds-side { align-self: center; padding-top: 0; }
+  }
+
+  /* ⋯ row menu */
+  .ds-menu-wrap { position: relative; }
+  .ds-kebab {
+    width: 32px; height: 32px; border-radius: 999px; border: 1px solid transparent;
+    background: none; color: var(--ds-muted); font-size: 1.2rem; line-height: 1;
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  .ds-kebab:hover, .ds-kebab[aria-expanded='true'] { background: #f1f5f9; border-color: var(--ds-border); color: var(--ds-text); }
+  .ds-kebab:focus-visible { outline: 2px solid var(--ds-brand); outline-offset: 1px; }
+  .ds-menu {
+    position: absolute; right: 0; top: calc(100% + 4px); z-index: 30;
+    min-width: 230px; max-width: min(300px, 86vw); padding: 4px;
+    background: #fff; border: 1px solid var(--ds-border); border-radius: 10px;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
+  }
+  .ds-menu button {
+    display: block; width: 100%; text-align: left; border: none; background: none; cursor: pointer;
+    padding: 8px 10px; border-radius: 7px; font: inherit; font-size: 0.88rem; font-weight: 600; color: var(--ds-text);
+  }
+  .ds-menu button:hover, .ds-menu button:focus-visible { background: #f1f5f9; outline: none; }
+  .ds-menu button small { display: block; margin-top: 2px; font-size: 0.76rem; font-weight: 400; color: var(--ds-muted); }
+  .ds-menu button.danger { color: var(--ds-danger); }
+  .ds-menu button.danger:hover, .ds-menu button.danger:focus-visible { background: #fef2f2; }
+  .ds-menu hr { border: none; border-top: 1px solid var(--ds-border); margin: 4px 6px; }
+
+  /* confirmation dialog */
+  .ds-confirm { max-width: 420px; }
+  .ds-confirm h2 { margin-bottom: 10px; }
+  .ds-confirm p { margin: 0 0 10px; line-height: 1.45; }
+  .ds-confirm .ds-modal-foot { margin-top: 16px; }
+  .ds-btn-solid-danger { background: var(--ds-danger); border-color: var(--ds-danger); color: #fff; }
+  .ds-btn-solid-danger:hover:not(:disabled) { filter: brightness(0.92); }
+  .ds-time {
+    font-size: 0.78rem; color: var(--ds-muted); font-variant-numeric: tabular-nums;
+    white-space: nowrap; cursor: default;
+  }
+  .ds-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .ds-chip {
+    display: inline-flex; align-items: center; gap: 3px; white-space: nowrap;
+    font-size: 0.74rem; line-height: 1; padding: 4px 7px; border-radius: 999px;
+    background: #f1f5f9; color: #475569;
+  }
+  .ds-chip-strong { background: #e0f2f1; color: var(--ds-brand-dark); font-weight: 700; }
+  .ds-chip-warn { background: #fef3c7; color: #92400e; }
+  .ds-chip-off { background: #fee2e2; color: #991b1b; }
+
+  /* floating QR button */
+  .ds-fab {
+    position: fixed; z-index: 40;
+    right: max(20px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom));
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 12px 18px; border: none; border-radius: 999px; cursor: pointer;
+    background: var(--ds-brand); color: #fff; font-weight: 700; font-size: 0.95rem;
+    box-shadow: 0 6px 20px rgba(15, 118, 110, 0.35), 0 2px 6px rgba(15, 23, 42, 0.15);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  .ds-fab:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(15, 118, 110, 0.4), 0 3px 8px rgba(15, 23, 42, 0.15); }
+  .ds-fab:focus-visible { outline: 3px solid #99f6e4; outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { .ds-fab { transition: none; } .ds-fab:hover { transform: none; } }
+  /* keep the last row clear of the floating button */
+  .ds-main { padding-bottom: 96px; }
   .ds-live-dot { width: 8px; height: 8px; border-radius: 50%; background: #16a34a; display: inline-block; }
   .ds-live-dot.off { background: #f59e0b; }
 }

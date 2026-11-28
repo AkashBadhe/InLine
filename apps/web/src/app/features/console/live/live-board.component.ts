@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Socket } from 'socket.io-client';
@@ -63,7 +63,7 @@ const POLL_MS = 30_000;
         <div class="ds-stat"><div class="ds-stat-v">{{ mins(s.stats.avgServiceTodayMin) }}</div><div class="ds-stat-l">Avg service today</div></div>
       </div>
 
-      <div class="ds-board">
+      <div class="ds-board" [class.ds-board-single]="!s.resources.length">
         <div class="ds-grid">
           <!-- call next -->
           <div class="ds-card" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
@@ -87,25 +87,46 @@ const POLL_MS = 30_000;
             </span>
           </div>
 
+          <!-- Rows: [code] [name / chips] [time + main action + ⋯ menu]. Rare and destructive
+               actions live in the ⋯ menu, so a row is two short lines. -->
+
           <!-- called -->
           @if (s.called.length) {
-            <div class="ds-card">
+            <div class="ds-card ds-list">
               <h2>Called <span class="ds-count">{{ s.called.length }}</span></h2>
               @for (e of s.called; track e.id) {
-                <div class="ds-row">
+                <div class="ds-entry ds-entry-actions">
                   <span class="ds-code">{{ e.displayCode }}</span>
                   <div class="ds-who">
                     <div class="ds-who-name">{{ e.name || 'Guest' }}</div>
-                    <div class="ds-who-meta">
-                      {{ e.resourceName ? e.resourceName + ' · ' : '' }}called {{ ago(e.calledAt) }}{{ e.callCount > 1 ? ' (' + e.callCount + 'x)' : '' }}
-                      @if (graceLeft(e.noShowDeadlineAt); as g) { · no-show in {{ g }} }
+                    <div class="ds-chips">
+                      @if (e.resourceName) { <span class="ds-chip">{{ e.resourceName }}</span> }
+                      @if (e.callCount > 1) { <span class="ds-chip">Called {{ e.callCount }}×</span> }
+                      @if (graceLeft(e.noShowDeadlineAt); as g) { <span class="ds-chip ds-chip-warn" title="Marked no-show when this reaches 0">⏱ {{ g }}</span> }
+                    </div>
+                  </div>
+                  <div class="ds-side">
+                    <span class="ds-time" [title]="'Called ' + clock(e.calledAt)">{{ since(e.calledAt) }}</span>
+                    <div class="ds-menu-wrap">
+                      <button class="ds-kebab" (click)="toggleMenu(e.id)" [attr.aria-expanded]="menuFor() === e.id" aria-label="More actions">⋯</button>
+                      @if (menuFor() === e.id) {
+                        <div class="ds-menu" role="menu">
+                          <button role="menuitem" (click)="menuAct(e.id, 'recall')">
+                            Call again<small>Announce {{ e.displayCode }} once more and restart the timer</small>
+                          </button>
+                          <button role="menuitem" (click)="menuAct(e.id, 'skip')">
+                            Skip<small>Move aside; you can restore them later</small>
+                          </button>
+                          <button role="menuitem" class="danger" (click)="askConfirm('cancel', e)">
+                            Cancel ticket<small>Remove from the queue for good</small>
+                          </button>
+                        </div>
+                      }
                     </div>
                   </div>
                   <div class="ds-actions">
                     <button class="ds-btn ds-btn-sm ds-btn-primary" (click)="act(e.id, 'start')" [disabled]="busy()">Start</button>
                     <button class="ds-btn ds-btn-sm" (click)="act(e.id, 'serve')" [disabled]="busy()">Served</button>
-                    <button class="ds-btn ds-btn-sm" (click)="act(e.id, 'recall')" [disabled]="busy()">Call again</button>
-                    <button class="ds-btn ds-btn-sm" (click)="act(e.id, 'skip')" [disabled]="busy()">Skip</button>
                   </div>
                 </div>
               }
@@ -114,16 +135,19 @@ const POLL_MS = 30_000;
 
           <!-- serving -->
           @if (s.serving.length) {
-            <div class="ds-card">
+            <div class="ds-card ds-list">
               <h2>Being served <span class="ds-count">{{ s.serving.length }}</span></h2>
               @for (e of s.serving; track e.id) {
-                <div class="ds-row">
+                <div class="ds-entry">
                   <span class="ds-code">{{ e.displayCode }}</span>
                   <div class="ds-who">
                     <div class="ds-who-name">{{ e.name || 'Guest' }}</div>
-                    <div class="ds-who-meta">{{ e.resourceName ? e.resourceName + ' · ' : '' }}started {{ ago(e.startedAt) }}</div>
+                    @if (e.resourceName) {
+                      <div class="ds-chips"><span class="ds-chip">{{ e.resourceName }}</span></div>
+                    }
                   </div>
-                  <div class="ds-actions">
+                  <div class="ds-side">
+                    <span class="ds-time" [title]="'Started ' + clock(e.startedAt)">{{ since(e.startedAt) }}</span>
                     <button class="ds-btn ds-btn-sm ds-btn-primary" (click)="act(e.id, 'serve')" [disabled]="busy()">Done</button>
                   </div>
                 </div>
@@ -132,48 +156,75 @@ const POLL_MS = 30_000;
           }
 
           <!-- waiting -->
-          <div class="ds-card">
+          <div class="ds-card ds-list">
             <h2>Waiting <span class="ds-count">{{ s.waiting.length }}</span></h2>
             @for (e of s.waiting; track e.id) {
-              <div class="ds-row">
+              <div class="ds-entry">
                 <span class="ds-code">{{ e.displayCode }}</span>
                 <div class="ds-who">
-                  <div class="ds-who-name">
-                    {{ e.name || 'Guest' }}
-                    @if (e.priority > 0) { <span class="ds-tag ds-tag-warn">Priority</span> }
-                  </div>
-                  <div class="ds-who-meta">
-                    #{{ e.position }} · ~{{ mins(e.etaMinutes) }}
-                    @if (e.partySize > 1) { · {{ e.partySize }} people }
-                    @if (e.serviceName) { · {{ e.serviceName }} }
-                    @if (e.phone) { · {{ e.phone }} }
-                    · joined {{ ago(e.joinedAt) }}
+                  <div class="ds-who-name">{{ e.name || 'Guest' }}</div>
+                  <div class="ds-chips">
+                    <span class="ds-chip ds-chip-strong" title="Position in the queue">#{{ e.position }}</span>
+                    <span class="ds-chip" title="Estimated wait">~{{ mins(e.etaMinutes) }}</span>
+                    @if (e.priority > 0) { <span class="ds-chip ds-chip-warn">Priority</span> }
+                    @if (e.partySize > 1) { <span class="ds-chip">👥 {{ e.partySize }}</span> }
+                    @if (e.serviceName) { <span class="ds-chip">{{ e.serviceName }}</span> }
+                    @if (e.phone) { <span class="ds-chip" title="Mobile number">📱 {{ e.phone }}</span> }
                   </div>
                 </div>
-                <div class="ds-actions">
-                  <button class="ds-btn ds-btn-sm" (click)="cancelEntry(e.id, e.displayCode)" [disabled]="busy()">Cancel</button>
-                  <button class="ds-btn ds-btn-sm ds-btn-danger" (click)="deleteEntry(e.id, e.displayCode)" [disabled]="busy()" title="Remove this customer's details">Delete</button>
+                <div class="ds-side">
+                  <span class="ds-time" [title]="'Joined ' + clock(e.joinedAt)">{{ since(e.joinedAt) }}</span>
+                  <div class="ds-menu-wrap">
+                    <button class="ds-kebab" (click)="toggleMenu(e.id)" [attr.aria-expanded]="menuFor() === e.id" aria-label="More actions">⋯</button>
+                    @if (menuFor() === e.id) {
+                      <div class="ds-menu" role="menu">
+                        <button role="menuitem" (click)="askConfirm('cancel', e)">
+                          Cancel ticket<small>They leave the queue; history is kept for reports</small>
+                        </button>
+                        <hr />
+                        <button role="menuitem" class="danger" (click)="askConfirm('delete', e)">
+                          Delete customer details<small>Erase name and contact details for good</small>
+                        </button>
+                      </div>
+                    }
+                  </div>
                 </div>
               </div>
             } @empty {
-              <div class="ds-empty">The queue is empty. Share the link or QR code so customers can join.</div>
+              <div class="ds-empty">
+                The queue is empty.
+                <button class="ds-btn-link ds-btn" (click)="sharing.set(true)">Show the QR code</button>
+                so customers can join.
+              </div>
             }
           </div>
 
           <!-- missed -->
           @if (missed().length) {
-            <div class="ds-card">
+            <div class="ds-card ds-list">
               <h2>Skipped / no-show today <span class="ds-count">{{ missed().length }}</span></h2>
               @for (e of missed(); track e.id) {
-                <div class="ds-row">
+                <div class="ds-entry">
                   <span class="ds-code">{{ e.displayCode }}</span>
                   <div class="ds-who">
                     <div class="ds-who-name">{{ e.name || 'Guest' }}</div>
-                    <div class="ds-who-meta">{{ e.status === 'no_show' ? 'No-show' : 'Skipped' }}</div>
+                    <div class="ds-chips">
+                      <span class="ds-chip" [class.ds-chip-off]="e.status === 'no_show'">{{ e.status === 'no_show' ? 'No-show' : 'Skipped' }}</span>
+                    </div>
                   </div>
-                  <div class="ds-actions">
+                  <div class="ds-side">
+                    <span class="ds-time" [title]="'Joined ' + clock(e.joinedAt)">{{ since(e.joinedAt) }}</span>
                     <button class="ds-btn ds-btn-sm" (click)="act(e.id, 'restore', { placement: 'original' })" [disabled]="busy()" title="Put back at their original place">Restore</button>
-                    <button class="ds-btn ds-btn-sm" (click)="act(e.id, 'restore', { placement: 'end' })" [disabled]="busy()">Restore at end</button>
+                    <div class="ds-menu-wrap">
+                      <button class="ds-kebab" (click)="toggleMenu(e.id)" [attr.aria-expanded]="menuFor() === e.id" aria-label="More actions">⋯</button>
+                      @if (menuFor() === e.id) {
+                        <div class="ds-menu" role="menu">
+                          <button role="menuitem" (click)="menuAct(e.id, 'restore', { placement: 'end' })">
+                            Restore at the end<small>Back in the queue behind everyone waiting</small>
+                          </button>
+                        </div>
+                      }
+                    </div>
                   </div>
                 </div>
               }
@@ -181,25 +232,8 @@ const POLL_MS = 30_000;
           }
         </div>
 
-        <!-- side: share + resources -->
+        <!-- side: counters / tables / staff -->
         <div class="ds-grid">
-          <div class="ds-card">
-            <h2>Customers join here</h2>
-            @if (qrUrl()) {
-              <img class="ds-qr" [src]="qrUrl()" alt="Queue QR code" />
-            }
-            <div class="ds-link-box">
-              <input [value]="joinUrl()" readonly (focus)="$any($event.target).select()" aria-label="Join link" />
-              <button class="ds-btn ds-btn-sm" (click)="copy(joinUrl())">{{ copied() ? 'Copied' : 'Copy' }}</button>
-            </div>
-            <div style="display:flex;gap:8px;margin-top:10px">
-              <a class="ds-btn ds-btn-sm" [href]="joinUrl()" target="_blank" rel="noopener">Open</a>
-              @if (qrUrl()) {
-                <a class="ds-btn ds-btn-sm" [href]="qrUrl()" [download]="'queue-qr.png'">Download QR</a>
-              }
-            </div>
-          </div>
-
           @if (s.resources.length) {
             <div class="ds-card">
               <h2>{{ resourceLabel(true) }}</h2>
@@ -220,6 +254,66 @@ const POLL_MS = 30_000;
       </div>
     } @else if (!error()) {
       <p class="ds-muted">Loading…</p>
+    }
+
+    <!-- confirm cancel / delete -->
+    @if (confirming(); as c) {
+      <div class="ds-modal-back" (click)="confirming.set(null)">
+        <div class="ds-modal ds-confirm" (click)="$event.stopPropagation()" role="alertdialog" aria-modal="true">
+          @if (c.kind === 'cancel') {
+            <h2>Cancel {{ c.code }}?</h2>
+            <p><strong>{{ c.name || 'This customer' }}</strong> leaves the queue and their page shows “Your token was cancelled”.</p>
+            <p class="ds-muted">The visit stays in today’s history and reports. This cannot be undone.</p>
+          } @else {
+            <h2>Delete {{ c.code }}’s details?</h2>
+            <p>The name, phone number and email of <strong>{{ c.name || 'this customer' }}</strong> are erased for good, and the ticket is cancelled.</p>
+            <p class="ds-muted">Use this when a customer asks you to remove their data. Report totals are kept.</p>
+          }
+          <div class="ds-modal-foot">
+            <button class="ds-btn" (click)="confirming.set(null)">Keep</button>
+            <button class="ds-btn ds-btn-solid-danger" (click)="confirmed()" [disabled]="busy()">
+              {{ c.kind === 'cancel' ? 'Cancel ticket' : 'Delete details' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- floating "show QR" button: always reachable, wherever the list is scrolled -->
+    @if (snap()) {
+      <button class="ds-fab" (click)="sharing.set(true)" title="Show the join QR code" aria-label="Show the join QR code">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" />
+          <rect x="3" y="14" width="7" height="7" rx="1" /><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3" />
+        </svg>
+        <span>QR</span>
+      </button>
+    }
+
+    <!-- share pop-up -->
+    @if (sharing()) {
+      <div class="ds-modal-back" (click)="sharing.set(false)">
+        <div class="ds-modal ds-share" (click)="$event.stopPropagation()" role="dialog" aria-label="Join this queue">
+          <h2>Customers join here</h2>
+          <p class="ds-muted" style="margin:-8px 0 12px;font-size:0.9rem">{{ config()?.name || snap()?.queue?.name }}: scan with a phone camera, or share the link.</p>
+          @if (qrUrl()) {
+            <img class="ds-qr ds-qr-lg" [src]="qrUrl()" alt="Queue QR code" />
+          } @else {
+            <p class="ds-muted">Loading QR code…</p>
+          }
+          <div class="ds-link-box">
+            <input [value]="joinUrl()" readonly (focus)="$any($event.target).select()" aria-label="Join link" />
+            <button class="ds-btn ds-btn-sm" (click)="copy(joinUrl())">{{ copied() ? 'Copied' : 'Copy' }}</button>
+          </div>
+          <div class="ds-modal-foot">
+            <a class="ds-btn" [href]="joinUrl()" target="_blank" rel="noopener">Open</a>
+            @if (qrUrl()) {
+              <a class="ds-btn" [href]="qrUrl()" [download]="'queue-qr.png'">Download</a>
+            }
+            <button class="ds-btn ds-btn-primary" (click)="sharing.set(false)">Close</button>
+          </div>
+        </div>
+      </div>
     }
 
     <!-- add customer -->
@@ -310,6 +404,7 @@ export class LiveBoardComponent implements OnInit, OnDestroy {
   readonly copied = signal(false);
   readonly now = signal(Date.now());
 
+  readonly sharing = signal(false);
   readonly adding = signal(false);
   readonly addError = signal<string | null>(null);
   readonly added = signal<{ code: string; url: string; position: number; duplicate: boolean } | null>(null);
@@ -434,14 +529,45 @@ export class LiveBoardComponent implements OnInit, OnDestroy {
     this.run(this.api.act(id, action, body), action === 'restore' ? () => this.loadMissed() : undefined);
   }
 
-  cancelEntry(id: string, code: string): void {
-    if (confirm(`Cancel ${code}? They will be told their token was cancelled.`)) this.act(id, 'cancel');
+  // ---- row menu + confirmation ----
+  readonly menuFor = signal<string | null>(null);
+  readonly confirming = signal<{ kind: 'cancel' | 'delete'; id: string; code: string; name: string | null } | null>(null);
+
+  toggleMenu(id: string): void {
+    this.menuFor.update((cur) => (cur === id ? null : id));
   }
 
-  deleteEntry(id: string, code: string): void {
-    if (confirm(`Delete ${code} and remove this customer's name and contact details? This cannot be undone.`)) {
-      this.run(this.api.deleteEntry(id));
-    }
+  menuAct(id: string, action: EntryAction, body: Record<string, unknown> = {}): void {
+    this.menuFor.set(null);
+    this.act(id, action, body);
+  }
+
+  askConfirm(kind: 'cancel' | 'delete', e: { id: string; displayCode: string; name: string | null }): void {
+    this.menuFor.set(null);
+    this.confirming.set({ kind, id: e.id, code: e.displayCode, name: e.name });
+  }
+
+  confirmed(): void {
+    const c = this.confirming();
+    if (!c) return;
+    this.confirming.set(null);
+    if (c.kind === 'cancel') this.act(c.id, 'cancel');
+    else this.run(this.api.deleteEntry(c.id));
+  }
+
+  /** Close an open ⋯ menu on any click outside it. */
+  @HostListener('document:click', ['$event'])
+  onDocClick(ev: MouseEvent): void {
+    if (!this.menuFor()) return;
+    const target = ev.target as Element | null;
+    if (!target?.closest('.ds-menu-wrap')) this.menuFor.set(null);
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    this.menuFor.set(null);
+    this.confirming.set(null);
+    this.sharing.set(false);
   }
 
   toggleJoins(s: QueueSnapshot): void {
@@ -528,6 +654,20 @@ export class LiveBoardComponent implements OnInit, OnDestroy {
   mins(v: number | null | undefined): string {
     if (v === null || v === undefined) return '–';
     return v < 1 ? '<1 min' : `${Math.round(v)} min`;
+  }
+
+  /** Compact elapsed time for the row corner: "now", "4m", "1h 5m". */
+  since(iso: string | null): string {
+    if (!iso) return '';
+    const m = Math.max(0, Math.floor((this.now() - new Date(iso).getTime()) / 60_000));
+    if (m < 1) return 'now';
+    if (m < 60) return `${m}m`;
+    return `${Math.floor(m / 60)}h ${m % 60}m`;
+  }
+
+  /** Wall-clock time for the tooltip, e.g. "10:42 AM". */
+  clock(iso: string | null): string {
+    return iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
   }
 
   ago(iso: string | null): string {
