@@ -21,10 +21,9 @@ static_web_app_location = "eastasia"
 # Two-step setup (see README "Custom domains"):
 #   1st apply: leave both empty, then add the DNS records printed by `terraform output`.
 #   2nd apply: uncomment the two lines below and re-apply.
-client_url   = ""
-api_base_url = ""
-# client_url   = "https://q.cash-flow.in"
-# api_base_url = "https://api-q.cash-flow.in"
+
+client_url   = "https://q.cash-flow.in"
+api_base_url = "https://api-q.cash-flow.in"
 
 mongodb_db_name            = "inline"
 jwt_access_expiry          = "15m"
