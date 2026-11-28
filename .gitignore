@@ -47,11 +47,16 @@ coverage/
 .tmp/
 .pgdata/
 apps/api/dist/
+# scratch logs from local checks (the check scripts in .agents/*.mjs are kept)
+.agents/*.txt
+.agents/*.log
 
 # Angular
 .angular/
 apps/web/.angular/
 apps/web/dist/
+# throwaway local build outputs (ng build --output-path dist-check...)
+apps/web/dist-*/
 apps/web/.sass-cache/
 apps/web/connect.lock
 apps/web/libpeerconnection.log
