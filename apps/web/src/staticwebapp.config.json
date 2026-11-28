@@ -9,6 +9,12 @@
     "Referrer-Policy": "strict-origin-when-cross-origin"
   },
   "routes": [
-    { "route": "/index.html", "headers": { "Cache-Control": "no-cache" } }
-  ]
+    { "route": "/index.html", "headers": { "Cache-Control": "no-cache" } },
+    { "route": "/ngsw-worker.js", "headers": { "Cache-Control": "no-cache" } },
+    { "route": "/ngsw.json", "headers": { "Cache-Control": "no-cache" } },
+    { "route": "/manifest.webmanifest", "headers": { "Content-Type": "application/manifest+json", "Cache-Control": "no-cache" } }
+  ],
+  "mimeTypes": {
+    ".webmanifest": "application/manifest+json"
+  }
 }

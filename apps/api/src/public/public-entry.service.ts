@@ -129,20 +129,27 @@ export class PublicEntryService {
     return { subscribed: false };
   }
 
+  /**
+   * Per-entry web app manifest, linked from the customer's status page so that "Add to Home Screen"
+   * opens this entry's page (iOS only delivers Web Push to home-screen apps). The manifest is served
+   * by the API, which can live on another origin than the web app, so every URL is absolute and
+   * points at the web app: a start_url on another origin than the page would be ignored.
+   */
   async manifest(token: string) {
     const entry = await this.resolve(token);
+    const web = (this.config.get<string>('publicWebUrl') ?? '').replace(/\/+$/, '');
     const icons = [
-      { src: '/assets/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
-      { src: '/assets/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
-      { src: '/assets/icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      { src: `${web}/assets/icons/icon-192.png`, sizes: '192x192', type: 'image/png' },
+      { src: `${web}/assets/icons/icon-512.png`, sizes: '512x512', type: 'image/png' },
+      { src: `${web}/assets/icons/maskable-512.png`, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ];
-    const path = `/t/${token}`;
+    const start = `${web}/t/${token}`;
     return {
-      id: path,
+      id: start,
       name: `InLine ${entry.displayCode}`,
       short_name: 'InLine',
-      start_url: path,
-      scope: '/',
+      start_url: start,
+      scope: `${web}/`,
       display: 'standalone',
       theme_color: '#0f766e',
       background_color: '#f8fafc',

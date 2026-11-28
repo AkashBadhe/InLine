@@ -124,6 +124,27 @@ export class PublicApiService {
     return this.http.delete(`${this.base}/entries/${encodeURIComponent(token)}`);
   }
 
+  /** VAPID public key for Web Push; 404 PUSH_DISABLED when the server has no keys. */
+  vapidKey(): Observable<string> {
+    return this.http.get<Envelope<{ publicKey: string }>>(`${this.base}/vapid-key`).pipe(map((r) => r.data.publicKey));
+  }
+
+  subscribePush(token: string, sub: PushSubscriptionJSON): Observable<unknown> {
+    return this.http.put(`${this.base}/entries/${encodeURIComponent(token)}/push-subscription`, {
+      endpoint: sub.endpoint,
+      keys: { p256dh: sub.keys?.['p256dh'], auth: sub.keys?.['auth'] },
+    });
+  }
+
+  unsubscribePush(token: string): Observable<unknown> {
+    return this.http.delete(`${this.base}/entries/${encodeURIComponent(token)}/push-subscription`);
+  }
+
+  /** Per-entry manifest so "Add to Home Screen" opens this entry's page. */
+  manifestUrl(token: string): string {
+    return `${this.base}/entries/${encodeURIComponent(token)}/manifest.webmanifest`;
+  }
+
   /** Socket.IO connection to the /ws namespace, authenticated by the entry token. */
   connectEntry(token: string): Socket {
     const origin = environment.apiUrl.startsWith('http')

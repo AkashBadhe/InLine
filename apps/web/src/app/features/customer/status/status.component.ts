@@ -10,6 +10,7 @@ import {
   apiErrorCode,
   myEntries,
 } from '../public-api.service';
+import { PushService, PushSupport } from '../push.service';
 
 const ACTIVE = ['waiting', 'called', 'serving'];
 const POLL_MS = 30_000;
@@ -86,6 +87,32 @@ const POLL_MS = 30_000;
           }
 
           @if (isActive()) {
+            <!-- Web Push: alerts with the page closed -->
+            <div class="cx-card">
+              @switch (pushView()) {
+                @case ('on') {
+                  <p class="cx-note" style="margin-top:0">🔔 {{ 'push.on' | t }}</p>
+                  <button class="cx-btn cx-btn-ghost" style="margin-top:12px" (click)="disablePush()" [disabled]="pushBusy()">{{ 'push.off' | t }}</button>
+                }
+                @case ('ready') {
+                  <p class="cx-note" style="margin-top:0">{{ 'push.why' | t }}</p>
+                  <button class="cx-btn" style="margin-top:12px" (click)="enablePush()" [disabled]="pushBusy()">
+                    🔔 {{ (pushBusy() ? 'push.enabling' : 'push.enable') | t }}
+                  </button>
+                  @if (pushError()) {
+                    <p class="cx-note" style="color:var(--cx-danger)">{{ pushError()! | t }}</p>
+                  }
+                }
+                @case ('ios-install') {
+                  <p class="cx-state" style="font-size:1rem;text-align:left">{{ 'push.iosTitle' | t }}</p>
+                  <p class="cx-note">{{ 'push.iosSteps' | t }}</p>
+                }
+                @case ('denied') {
+                  <p class="cx-note" style="margin-top:0">{{ 'push.denied' | t }}</p>
+                }
+              }
+            </div>
+
             <div class="cx-card">
               <p class="cx-note" style="margin-top:0">{{ 'status.alertsOn' | t }}</p>
               @if (!soundOn()) {
@@ -121,6 +148,14 @@ export class EntryStatusComponent implements OnInit, OnDestroy {
   private readonly route = inject(ActivatedRoute);
   private readonly api = inject(PublicApiService);
   private readonly i18n = inject(I18nService);
+  private readonly push = inject(PushService);
+
+  readonly pushSupport = signal<PushSupport>('unsupported');
+  readonly pushOn = signal(false);
+  readonly pushBusy = signal(false);
+  readonly pushError = signal<TranslationKey | null>(null);
+  /** What the notifications card shows; 'unsupported' hides it (in-page alerts still work). */
+  readonly pushView = computed<'on' | PushSupport>(() => (this.pushOn() ? 'on' : this.pushSupport()));
 
   readonly loading = signal(true);
   readonly loadError = signal(false);
@@ -156,6 +191,8 @@ export class EntryStatusComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.token = this.route.snapshot.paramMap.get('token') ?? '';
+    this.pushSupport.set(this.push.support());
+    this.useEntryManifest();
     this.load();
     this.tickTimer = setInterval(() => this.now.set(Date.now()), 1000);
     document.addEventListener('visibilitychange', this.onVisible);
@@ -168,6 +205,52 @@ export class EntryStatusComponent implements OnInit, OnDestroy {
     this.stopTitleFlash();
     document.removeEventListener('visibilitychange', this.onVisible);
     void this.audio?.close();
+    this.restoreManifest();
+  }
+
+  // ---- Web Push ----
+  private originalManifest: string | null = null;
+
+  /** "Add to Home Screen" from this page must reopen this entry (iOS only pushes to home-screen apps). */
+  private useEntryManifest(): void {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    if (!link || !this.token) return;
+    this.originalManifest = link.getAttribute('href');
+    link.setAttribute('href', this.api.manifestUrl(this.token));
+  }
+
+  private restoreManifest(): void {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    if (link && this.originalManifest) link.setAttribute('href', this.originalManifest);
+  }
+
+  /** Socket updates merge into the current entry, so the flag is stored there too. */
+  private setPushOn(on: boolean): void {
+    this.pushOn.set(on);
+    const cur = this.entry();
+    if (cur) this.entry.set({ ...cur, hasPushSubscription: on });
+  }
+
+  async enablePush(): Promise<void> {
+    this.pushBusy.set(true);
+    this.pushError.set(null);
+    const result = await this.push.enable(this.token);
+    this.pushBusy.set(false);
+    if (result === 'on') this.setPushOn(true);
+    else if (result === 'denied') this.pushSupport.set('denied');
+    else this.pushError.set('push.failed');
+  }
+
+  async disablePush(): Promise<void> {
+    this.pushBusy.set(true);
+    try {
+      await this.push.disable(this.token);
+      this.setPushOn(false);
+    } catch {
+      // keep showing "on"; the server still has the subscription
+    } finally {
+      this.pushBusy.set(false);
+    }
   }
 
   load(): void {
@@ -235,6 +318,8 @@ export class EntryStatusComponent implements OnInit, OnDestroy {
   private apply(next: EntryStatusView): void {
     const prev = this.entry();
     this.entry.set(next);
+    // live updates omit hasPushSubscription; only full reads change it
+    if (typeof next.hasPushSubscription === 'boolean') this.pushOn.set(next.hasPushSubscription);
     if (next.locale && next.locale !== this.i18n.locale()) this.i18n.setLocale(next.locale);
     if (next.status === 'called' && prev && prev.status !== 'called') this.alertCalled();
     if (next.status !== 'called') this.stopTitleFlash();

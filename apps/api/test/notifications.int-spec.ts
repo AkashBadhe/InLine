@@ -209,4 +209,19 @@ describe('notifications', () => {
     const l = await t.http().get('/api/public/locales');
     expect(l.body.data).toEqual({ supportedLocales: ['en'], defaultLocale: 'en' });
   });
+
+  it('per-entry manifest points at the web app (absolute URLs), so a home-screen launch opens the entry', async () => {
+    const f = await makeQueue(t, s, {});
+    const token = (await publicJoin(t, f.queue.slug)).body.data.entryToken;
+    const res = await t.http().get(`/api/public/entries/${token}/manifest.webmanifest`);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('application/manifest+json');
+    expect(res.headers['access-control-allow-origin']).toBeDefined();
+    const m = JSON.parse(res.text ?? Buffer.from(res.body).toString());
+    const web = process.env.PUBLIC_WEB_URL!.replace(/\/+$/, '');
+    expect(m.start_url).toBe(`${web}/t/${token}`);
+    expect(m.scope).toBe(`${web}/`);
+    expect(m.icons.every((i: any) => i.src.startsWith(`${web}/assets/icons/`))).toBe(true);
+    expect((await t.http().get('/api/public/entries/not-a-real-token/manifest.webmanifest')).status).toBe(404);
+  });
 });

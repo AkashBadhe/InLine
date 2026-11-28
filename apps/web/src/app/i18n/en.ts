@@ -67,6 +67,16 @@ export const en = {
   'status.alertsOn': 'We will alert you on this page when it\u2019s your turn. Keep it open.',
   'status.enableSound': 'Turn on sound alerts',
   'status.soundOn': 'Sound alerts on',
+
+  'push.enable': 'Notify me on this phone',
+  'push.enabling': 'Turning on…',
+  'push.on': 'Notifications are on. You can close this page; we will alert you when your turn is near.',
+  'push.off': 'Turn off notifications',
+  'push.why': 'Get a notification when your turn is near, even with this page closed.',
+  'push.denied': 'Notifications are blocked for this site. Allow them in your browser settings to get alerts.',
+  'push.failed': 'Could not turn on notifications. Keep this page open instead.',
+  'push.iosTitle': 'Get alerts on iPhone',
+  'push.iosSteps': 'Tap the Share button, then "Add to Home Screen". Open InLine from your home screen and tap "Notify me".',
 };
 
 export type TranslationKey = keyof typeof en;
