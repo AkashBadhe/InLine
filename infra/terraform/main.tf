@@ -145,6 +145,16 @@ resource "azurerm_linux_web_app" "api" {
   lifecycle {
     # The GitHub Action deploys code; do not let Terraform fight over these.
     ignore_changes = [app_settings["WEBSITE_RUN_FROM_PACKAGE"]]
+
+    # Fail at plan time, before anything is created, if the shared plan cannot host the API.
+    precondition {
+      condition     = local.plan_supports_always_on
+      error_message = "App Service plan '${var.app_service_plan_name}' is on the ${data.azurerm_service_plan.existing.sku_name} tier. InLine needs B1 or higher (always on for background jobs, custom domain for sign-in). Upgrade it once with: az appservice plan update -g ${var.resource_group_name} -n ${var.app_service_plan_name} --sku B1"
+    }
+    precondition {
+      condition     = lower(data.azurerm_service_plan.existing.os_type) == "linux"
+      error_message = "App Service plan '${var.app_service_plan_name}' is ${data.azurerm_service_plan.existing.os_type}; the InLine API needs a Linux plan."
+    }
   }
 }
 

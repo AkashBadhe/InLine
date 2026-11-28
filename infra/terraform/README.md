@@ -21,6 +21,15 @@ az login
 az account set --subscription "<your subscription>"
 ```
 
+The shared plan must be **Linux, B1 or higher**: F1 has a 60 CPU-minute daily quota, no always-on (background jobs stop when idle) and no custom domains. One-time upgrade (also applies to the other app on the plan, about $13/month):
+
+```powershell
+az appservice plan show   -g rg-fincalc-dev -n asp-fincalc-dev --query "{sku:sku.name, linux:reserved}" -o table
+az appservice plan update -g rg-fincalc-dev -n asp-fincalc-dev --sku B1
+```
+
+`deploy.ps1` stops at the plan step with this command in the error message if the plan is still F1.
+
 ## Deploy
 
 ```powershell
@@ -47,14 +56,19 @@ notepad environments\dev.secrets.tfvars      # paste the Atlas connection string
 
 The refresh cookie is `SameSite=Strict`, so the browser only sends it when the web app and API are on the same parent domain. The default `*.azurestaticapps.net` and `*.azurewebsites.net` hostnames are different sites, so users would be signed out on refresh.
 
-1. DNS for the API: `CNAME api-inline-dev -> <api_default_hostname>` and `TXT asuid.api-inline-dev -> <api_custom_domain_verification_id>`.
-2. DNS for the web: `CNAME inline-dev -> <web_default_hostname>`.
-3. Set in `environments/dev.tfvars`, then re-apply:
-   ```hcl
-   client_url   = "https://inline-dev.<your-domain>"
-   api_base_url = "https://api-inline-dev.<your-domain>"
-   ```
-4. Update the `AZURE_API_BASE_URL_DEV` GitHub secret to the new API URL.
+Dev uses `q.cash-flow.in` (web) and `api-q.cash-flow.in` (API). After the first apply, add these records in the DNS zone of `cash-flow.in`:
+
+| Type | Name | Value |
+|---|---|---|
+| CNAME | `api-q` | `terraform output -raw api_default_hostname` |
+| TXT | `asuid.api-q` | `terraform output -raw api_custom_domain_verification_id` |
+| CNAME | `q` | `terraform output -raw web_default_hostname` |
+
+Then, once `nslookup api-q.cash-flow.in` and `nslookup q.cash-flow.in` resolve:
+
+1. In `environments/dev.tfvars` uncomment `client_url` / `api_base_url` and re-run `.\deploy.ps1 -Env dev -Apply`. Terraform binds both hostnames and issues free managed certificates (the API certificate can take a few minutes).
+2. Set the `AZURE_API_BASE_URL_DEV` GitHub secret to `https://api-q.cash-flow.in` and re-run the web workflow.
+3. Google sign-in redirect URI becomes `https://api-q.cash-flow.in/api/auth/google/callback`.
 
 ## Remove InLine
 

@@ -13,10 +13,14 @@ app_service_plan_name = "asp-fincalc-dev"
 
 static_web_app_location = "eastasia"
 
-# Custom domains on one parent domain keep the login cookie working.
-# Leave empty for the first apply, add DNS records, then set and re-apply.
+# Custom domains on one parent domain (cash-flow.in) keep the login cookie working.
+# Two-step setup (see README "Custom domains"):
+#   1st apply: leave both empty, then add the DNS records printed by `terraform output`.
+#   2nd apply: uncomment the two lines below and re-apply.
 client_url   = ""
 api_base_url = ""
+# client_url   = "https://q.cash-flow.in"
+# api_base_url = "https://api-q.cash-flow.in"
 
 mongodb_db_name            = "inline"
 jwt_access_expiry          = "15m"
