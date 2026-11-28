@@ -18,10 +18,7 @@ app_service_plan_name = "asp-cashflow-tf-dev"
 static_web_app_location = "eastasia"
 
 # Custom domains on one parent domain (cash-flow.in) keep the login cookie working.
-# Two-step setup (see README "Custom domains"):
-#   1st apply: leave both empty, then add the DNS records printed by `terraform output`.
-#   2nd apply: uncomment the two lines below and re-apply.
-
+# Their DNS records must exist before applying (see README "Custom domains").
 client_url   = "https://q.cash-flow.in"
 api_base_url = "https://api-q.cash-flow.in"
 
