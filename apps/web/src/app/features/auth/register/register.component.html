@@ -1,7 +1,7 @@
 <div class="register-container">
   <div class="register-card">
-    <h1>Create Account</h1>
-    <p class="subtitle">Sign up to get started</p>
+    <h1>Create your business</h1>
+    <p class="subtitle">Start managing your queues with InLine</p>
 
     @if (errorMessage) {
       <div class="error-message">
@@ -10,6 +10,36 @@
     }
 
     <form [formGroup]="registerForm" (ngSubmit)="onSubmit()">
+      <div class="form-group">
+        <label for="businessName">Business name</label>
+        <input
+          id="businessName"
+          type="text"
+          formControlName="businessName"
+          placeholder="e.g. Sharma Salon"
+          autocomplete="organization"
+          [class.invalid]="registerForm.get('businessName')?.invalid && registerForm.get('businessName')?.touched"
+        />
+        @if (registerForm.get('businessName')?.invalid && registerForm.get('businessName')?.touched) {
+          <span class="error">Please enter your business name</span>
+        }
+      </div>
+
+      <div class="form-group">
+        <label for="ownerName">Your name</label>
+        <input
+          id="ownerName"
+          type="text"
+          formControlName="ownerName"
+          placeholder="Enter your name"
+          autocomplete="name"
+          [class.invalid]="registerForm.get('ownerName')?.invalid && registerForm.get('ownerName')?.touched"
+        />
+        @if (registerForm.get('ownerName')?.invalid && registerForm.get('ownerName')?.touched) {
+          <span class="error">Please enter your name</span>
+        }
+      </div>
+
       <div class="form-group">
         <label for="email">Email</label>
         <input

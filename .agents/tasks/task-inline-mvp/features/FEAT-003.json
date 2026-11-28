@@ -20,5 +20,5 @@
     "pnpm --filter web check:i18n"
   ],
   "blocked_reason": null,
-  "findings": ""
+  "findings": "2026-11-28 (built directly, not by workflow). DONE: customer /q/:slug join + /t/:token live status (Socket.IO + 30s poll, in-page vibrate/sound/title alerts, cancel, delete own data), i18n layer (src/app/i18n, en only), dashboard shell + queues list/create (presets) + live board (call next/recall/start/serve/skip/cancel/delete/restore, add customer, pause joins, QR + link, resources on break) + queue settings (config, services, resources, delete). Email register fixed (businessName/ownerName). Starter dashboard/admin removed; Google sign-in untouched. Verified: dev + prod ng build pass; .agents/e2e-check.mjs 32/32 against running API. NOT DONE: PWA service worker + web push subscribe UI + iOS hint, analytics page, staff page, business profile/branches page, check:i18n script, nginx/Dockerfile review."
 }

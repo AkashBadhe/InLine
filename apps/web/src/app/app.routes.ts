@@ -1,7 +1,5 @@
 import { Routes } from '@angular/router';
 import { authGuard, guestGuard } from './core/guards/auth.guard';
-import { roleGuard } from './core/guards/role.guard';
-import { UserRole } from './core/models/auth.models';
 
 export const routes: Routes = [
   {
@@ -32,20 +30,44 @@ export const routes: Routes = [
         (m) => m.OAuthCallbackComponent
       ),
   },
+  // ---- public customer pages (no login) ----
+  {
+    path: 'q/:slug',
+    loadComponent: () =>
+      import('./features/customer/join/join.component').then((m) => m.JoinComponent),
+  },
+  {
+    path: 't/:token',
+    loadComponent: () =>
+      import('./features/customer/status/status.component').then(
+        (m) => m.EntryStatusComponent
+      ),
+  },
+  // ---- business dashboard (login required) ----
   {
     path: 'dashboard',
     canActivate: [authGuard],
     loadComponent: () =>
-      import('./features/dashboard/dashboard.component').then(
-        (m) => m.DashboardComponent
-      ),
-  },
-  {
-    path: 'admin',
-    canActivate: [roleGuard],
-    data: { roles: [UserRole.ADMIN] },
-    loadComponent: () =>
-      import('./features/admin/admin.component').then((m) => m.AdminComponent),
+      import('./features/console/shell.component').then((m) => m.ConsoleShellComponent),
+    children: [
+      {
+        path: '',
+        loadComponent: () =>
+          import('./features/console/queues/queues.component').then((m) => m.QueuesComponent),
+      },
+      {
+        path: 'queues/:id',
+        loadComponent: () =>
+          import('./features/console/live/live-board.component').then((m) => m.LiveBoardComponent),
+      },
+      {
+        path: 'queues/:id/settings',
+        loadComponent: () =>
+          import('./features/console/settings/queue-settings.component').then(
+            (m) => m.QueueSettingsComponent
+          ),
+      },
+    ],
   },
   {
     path: 'unauthorized',

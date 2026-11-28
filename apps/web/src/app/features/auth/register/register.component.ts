@@ -22,6 +22,8 @@ export class RegisterComponent {
 
   constructor() {
     this.registerForm = this.fb.group({
+      businessName: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(120)]],
+      ownerName: ['', [Validators.required, Validators.maxLength(120)]],
       email: ['', [Validators.required, Validators.email]],
       password: ['', [Validators.required, Validators.minLength(6)]],
       confirmPassword: ['', [Validators.required]],
@@ -48,9 +50,10 @@ export class RegisterComponent {
     this.loading = true;
     this.errorMessage = '';
 
-    const { email, password } = this.registerForm.value;
+    const { businessName, ownerName, email, password } = this.registerForm.value;
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
 
-    this.authService.register({ email, password }).subscribe({
+    this.authService.register({ businessName, ownerName, email, password, timezone }).subscribe({
       next: () => {
         this.router.navigate(['/dashboard']);
       },

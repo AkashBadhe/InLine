@@ -1,0 +1,548 @@
+import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { Socket } from 'socket.io-client';
+import { AuthService } from '../../../core/services/auth.service';
+import {
+  CatalogService,
+  ConsoleApiService,
+  EntryAction,
+  HistoryEntry,
+  QueueConfig,
+  QueueSnapshot,
+  errorText,
+} from '../console-api.service';
+
+const POLL_MS = 30_000;
+
+/**
+ * Live waiting board for one queue.
+ * Socket.IO pushes a fresh snapshot after every change; a slow poll covers missed events.
+ * State transitions mirror apps/api/src/engine/state-machine.ts:
+ *   waiting -> call | cancel;  called -> recall | start | serve | skip | cancel (no-show is automatic);
+ *   serving -> serve;  skipped / no_show -> restore.
+ */
+@Component({
+  selector: 'app-live-board',
+  standalone: true,
+  imports: [FormsModule, RouterLink],
+  template: `
+    <div class="ds-page-head">
+      <div>
+        <a class="ds-crumb" routerLink="/dashboard">← Queues</a>
+        <h1>{{ config()?.name || snap()?.queue?.name || 'Queue' }}</h1>
+        <p class="ds-sub">
+          <span class="ds-live-dot" [class.off]="!connected()"></span>
+          {{ connected() ? 'Live' : 'Reconnecting…' }}
+          @if (snap(); as s) {
+            · {{ !s.queue.isActive ? 'Closed' : s.queue.acceptingJoins ? 'Taking customers' : 'Paused (not taking new customers)' }}
+          }
+        </p>
+      </div>
+      <span style="flex:1"></span>
+      @if (snap(); as s) {
+        @if (s.queue.isActive) {
+          <button class="ds-btn" (click)="toggleJoins(s)" [disabled]="busy()">{{ s.queue.acceptingJoins ? 'Pause joining' : 'Resume joining' }}</button>
+        }
+      }
+      @if (canManage()) {
+        <a class="ds-btn" [routerLink]="['/dashboard/queues', queueId, 'settings']">Settings</a>
+      }
+      <button class="ds-btn" (click)="openAdd()">+ Add customer</button>
+    </div>
+
+    @if (error()) {
+      <div class="ds-error">{{ error() }} <button class="ds-btn-link ds-btn" (click)="error.set(null)">Dismiss</button></div>
+    }
+
+    @if (snap(); as s) {
+      <div class="ds-stats">
+        <div class="ds-stat"><div class="ds-stat-v">{{ s.stats.waitingCount }}</div><div class="ds-stat-l">Waiting</div></div>
+        <div class="ds-stat"><div class="ds-stat-v">{{ s.stats.servedToday }}</div><div class="ds-stat-l">Served today</div></div>
+        <div class="ds-stat"><div class="ds-stat-v">{{ mins(s.stats.avgWaitTodayMin) }}</div><div class="ds-stat-l">Avg wait today</div></div>
+        <div class="ds-stat"><div class="ds-stat-v">{{ mins(s.stats.avgServiceTodayMin) }}</div><div class="ds-stat-l">Avg service today</div></div>
+      </div>
+
+      <div class="ds-board">
+        <div class="ds-grid">
+          <!-- call next -->
+          <div class="ds-card" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+            <button class="ds-btn ds-btn-primary ds-btn-lg" (click)="callNext()" [disabled]="busy() || !s.waiting.length">
+              📣 Call next
+            </button>
+            @if (activeResources().length > 1) {
+              <select [(ngModel)]="resourceId" class="ds-btn" aria-label="Counter">
+                <option value="">Any {{ resourceLabel() }}</option>
+                @for (r of activeResources(); track r.id) {
+                  <option [value]="r.id">{{ r.name }}{{ r.busyWith ? ' (busy: ' + r.busyWith + ')' : '' }}</option>
+                }
+              </select>
+            }
+            <span class="ds-muted" style="font-size:0.9rem">
+              @if (s.waiting.length) {
+                Next up: <strong>{{ s.waiting[0].displayCode }}</strong> {{ s.waiting[0].name }}
+              } @else {
+                Nobody is waiting.
+              }
+            </span>
+          </div>
+
+          <!-- called -->
+          @if (s.called.length) {
+            <div class="ds-card">
+              <h2>Called <span class="ds-count">{{ s.called.length }}</span></h2>
+              @for (e of s.called; track e.id) {
+                <div class="ds-row">
+                  <span class="ds-code">{{ e.displayCode }}</span>
+                  <div class="ds-who">
+                    <div class="ds-who-name">{{ e.name || 'Guest' }}</div>
+                    <div class="ds-who-meta">
+                      {{ e.resourceName ? e.resourceName + ' · ' : '' }}called {{ ago(e.calledAt) }}{{ e.callCount > 1 ? ' (' + e.callCount + 'x)' : '' }}
+                      @if (graceLeft(e.noShowDeadlineAt); as g) { · no-show in {{ g }} }
+                    </div>
+                  </div>
+                  <div class="ds-actions">
+                    <button class="ds-btn ds-btn-sm ds-btn-primary" (click)="act(e.id, 'start')" [disabled]="busy()">Start</button>
+                    <button class="ds-btn ds-btn-sm" (click)="act(e.id, 'serve')" [disabled]="busy()">Served</button>
+                    <button class="ds-btn ds-btn-sm" (click)="act(e.id, 'recall')" [disabled]="busy()">Call again</button>
+                    <button class="ds-btn ds-btn-sm" (click)="act(e.id, 'skip')" [disabled]="busy()">Skip</button>
+                  </div>
+                </div>
+              }
+            </div>
+          }
+
+          <!-- serving -->
+          @if (s.serving.length) {
+            <div class="ds-card">
+              <h2>Being served <span class="ds-count">{{ s.serving.length }}</span></h2>
+              @for (e of s.serving; track e.id) {
+                <div class="ds-row">
+                  <span class="ds-code">{{ e.displayCode }}</span>
+                  <div class="ds-who">
+                    <div class="ds-who-name">{{ e.name || 'Guest' }}</div>
+                    <div class="ds-who-meta">{{ e.resourceName ? e.resourceName + ' · ' : '' }}started {{ ago(e.startedAt) }}</div>
+                  </div>
+                  <div class="ds-actions">
+                    <button class="ds-btn ds-btn-sm ds-btn-primary" (click)="act(e.id, 'serve')" [disabled]="busy()">Done</button>
+                  </div>
+                </div>
+              }
+            </div>
+          }
+
+          <!-- waiting -->
+          <div class="ds-card">
+            <h2>Waiting <span class="ds-count">{{ s.waiting.length }}</span></h2>
+            @for (e of s.waiting; track e.id) {
+              <div class="ds-row">
+                <span class="ds-code">{{ e.displayCode }}</span>
+                <div class="ds-who">
+                  <div class="ds-who-name">
+                    {{ e.name || 'Guest' }}
+                    @if (e.priority > 0) { <span class="ds-tag ds-tag-warn">Priority</span> }
+                  </div>
+                  <div class="ds-who-meta">
+                    #{{ e.position }} · ~{{ mins(e.etaMinutes) }}
+                    @if (e.partySize > 1) { · {{ e.partySize }} people }
+                    @if (e.serviceName) { · {{ e.serviceName }} }
+                    @if (e.phone) { · {{ e.phone }} }
+                    · joined {{ ago(e.joinedAt) }}
+                  </div>
+                </div>
+                <div class="ds-actions">
+                  <button class="ds-btn ds-btn-sm" (click)="cancelEntry(e.id, e.displayCode)" [disabled]="busy()">Cancel</button>
+                  <button class="ds-btn ds-btn-sm ds-btn-danger" (click)="deleteEntry(e.id, e.displayCode)" [disabled]="busy()" title="Remove this customer's details">Delete</button>
+                </div>
+              </div>
+            } @empty {
+              <div class="ds-empty">The queue is empty. Share the link or QR code so customers can join.</div>
+            }
+          </div>
+
+          <!-- missed -->
+          @if (missed().length) {
+            <div class="ds-card">
+              <h2>Skipped / no-show today <span class="ds-count">{{ missed().length }}</span></h2>
+              @for (e of missed(); track e.id) {
+                <div class="ds-row">
+                  <span class="ds-code">{{ e.displayCode }}</span>
+                  <div class="ds-who">
+                    <div class="ds-who-name">{{ e.name || 'Guest' }}</div>
+                    <div class="ds-who-meta">{{ e.status === 'no_show' ? 'No-show' : 'Skipped' }}</div>
+                  </div>
+                  <div class="ds-actions">
+                    <button class="ds-btn ds-btn-sm" (click)="act(e.id, 'restore', { placement: 'original' })" [disabled]="busy()" title="Put back at their original place">Restore</button>
+                    <button class="ds-btn ds-btn-sm" (click)="act(e.id, 'restore', { placement: 'end' })" [disabled]="busy()">Restore at end</button>
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </div>
+
+        <!-- side: share + resources -->
+        <div class="ds-grid">
+          <div class="ds-card">
+            <h2>Customers join here</h2>
+            @if (qrUrl()) {
+              <img class="ds-qr" [src]="qrUrl()" alt="Queue QR code" />
+            }
+            <div class="ds-link-box">
+              <input [value]="joinUrl()" readonly (focus)="$any($event.target).select()" aria-label="Join link" />
+              <button class="ds-btn ds-btn-sm" (click)="copy(joinUrl())">{{ copied() ? 'Copied' : 'Copy' }}</button>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:10px">
+              <a class="ds-btn ds-btn-sm" [href]="joinUrl()" target="_blank" rel="noopener">Open</a>
+              @if (qrUrl()) {
+                <a class="ds-btn ds-btn-sm" [href]="qrUrl()" [download]="'queue-qr.png'">Download QR</a>
+              }
+            </div>
+          </div>
+
+          @if (s.resources.length) {
+            <div class="ds-card">
+              <h2>{{ resourceLabel(true) }}</h2>
+              @for (r of s.resources; track r.id) {
+                <div class="ds-row">
+                  <div class="ds-who">
+                    <div class="ds-who-name">{{ r.name }}</div>
+                    <div class="ds-who-meta">{{ !r.isActive ? 'On break' : r.busyWith ? 'With ' + r.busyWith : 'Free' }}</div>
+                  </div>
+                  <button class="ds-btn ds-btn-sm" (click)="toggleResource(r.id, !r.isActive)" [disabled]="busy()">
+                    {{ r.isActive ? 'Set on break' : 'Back' }}
+                  </button>
+                </div>
+              }
+            </div>
+          }
+        </div>
+      </div>
+    } @else if (!error()) {
+      <p class="ds-muted">Loading…</p>
+    }
+
+    <!-- add customer -->
+    @if (adding()) {
+      <div class="ds-modal-back" (click)="closeAdd()">
+        <div class="ds-modal" (click)="$event.stopPropagation()">
+          @if (added(); as a) {
+            <h2>Added {{ a.code }}</h2>
+            <p class="ds-muted">Position {{ a.position }}. Give the customer this link (or let them scan it) to follow their turn:</p>
+            <div class="ds-link-box" style="margin-bottom:12px">
+              <input [value]="a.url" readonly (focus)="$any($event.target).select()" aria-label="Customer link" />
+              <button class="ds-btn ds-btn-sm" (click)="copy(a.url)">{{ copied() ? 'Copied' : 'Copy' }}</button>
+            </div>
+            @if (a.duplicate) {
+              <div class="ds-ok" style="background:#fef3c7;color:#92400e">Someone with this phone number is already waiting.</div>
+            }
+            <div class="ds-modal-foot">
+              <button class="ds-btn" (click)="openAdd()">Add another</button>
+              <button class="ds-btn ds-btn-primary" (click)="closeAdd()">Done</button>
+            </div>
+          } @else {
+            <form (ngSubmit)="addCustomer()">
+              <h2>Add customer</h2>
+              @if (addError()) {
+                <div class="ds-error">{{ addError() }}</div>
+              }
+              <div class="ds-field">
+                <label>Name</label>
+                <input name="name" [(ngModel)]="addForm.name" required maxlength="200" autofocus />
+              </div>
+              @if (config()?.phoneMode !== 'hidden') {
+                <div class="ds-field">
+                  <label>Mobile number {{ config()?.phoneMode === 'required' ? '' : '(optional)' }}</label>
+                  <input name="phone" type="tel" [(ngModel)]="addForm.phone" maxlength="40" />
+                </div>
+              }
+              <div class="ds-inline">
+                @if (config()?.askPartySize) {
+                  <div class="ds-field">
+                    <label>People</label>
+                    <input name="party" type="number" min="1" [max]="config()?.maxPartySize || 100" [(ngModel)]="addForm.partySize" />
+                  </div>
+                }
+                @if (services().length) {
+                  <div class="ds-field">
+                    <label>Service</label>
+                    <select name="svc" [(ngModel)]="addForm.serviceId">
+                      <option value="">{{ config()?.askService ? 'Choose…' : '—' }}</option>
+                      @for (sv of services(); track sv.id) {
+                        <option [value]="sv.id">{{ sv.name }}</option>
+                      }
+                    </select>
+                  </div>
+                }
+              </div>
+              @if (config()?.priorityEnabled) {
+                <label class="ds-check"><input type="checkbox" name="prio" [(ngModel)]="addForm.priority" /> Priority (serve before others)</label>
+              }
+              <div class="ds-field">
+                <label>Note (staff only, optional)</label>
+                <input name="notes" [(ngModel)]="addForm.notes" maxlength="500" />
+              </div>
+              <div class="ds-modal-foot">
+                <button type="button" class="ds-btn" (click)="closeAdd()">Cancel</button>
+                <button type="submit" class="ds-btn ds-btn-primary" [disabled]="busy() || !addForm.name.trim()">Add to queue</button>
+              </div>
+            </form>
+          }
+        </div>
+      </div>
+    }
+  `,
+})
+export class LiveBoardComponent implements OnInit, OnDestroy {
+  private readonly route = inject(ActivatedRoute);
+  private readonly api = inject(ConsoleApiService);
+  private readonly auth = inject(AuthService);
+
+  readonly snap = signal<QueueSnapshot | null>(null);
+  readonly config = signal<QueueConfig | null>(null);
+  readonly services = signal<CatalogService[]>([]);
+  readonly missed = signal<HistoryEntry[]>([]);
+  readonly connected = signal(false);
+  readonly busy = signal(false);
+  readonly error = signal<string | null>(null);
+  readonly joinUrl = signal('');
+  readonly qrUrl = signal<string | null>(null);
+  readonly copied = signal(false);
+  readonly now = signal(Date.now());
+
+  readonly adding = signal(false);
+  readonly addError = signal<string | null>(null);
+  readonly added = signal<{ code: string; url: string; position: number; duplicate: boolean } | null>(null);
+  addForm = this.blankAdd();
+
+  readonly activeResources = computed(() => (this.snap()?.resources ?? []).filter((r) => r.isActive));
+  resourceId = '';
+
+  queueId = '';
+  private socket: Socket | null = null;
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private tickTimer: ReturnType<typeof setInterval> | null = null;
+
+  ngOnInit(): void {
+    this.queueId = this.route.snapshot.paramMap.get('id') ?? '';
+    this.refresh();
+    this.api.queue(this.queueId).subscribe({ next: (q) => this.config.set(q), error: () => {} });
+    this.api.services(this.queueId).subscribe({ next: (s) => this.services.set(s.filter((x) => x.isActive)), error: () => {} });
+    this.api.joinLink(this.queueId).subscribe({ next: (l) => this.joinUrl.set(l.url), error: () => {} });
+    this.api.qrBlob(this.queueId).subscribe({ next: (b) => this.qrUrl.set(URL.createObjectURL(b)), error: () => {} });
+    this.connectSocket();
+    this.pollTimer = setInterval(() => this.refresh(), POLL_MS);
+    this.tickTimer = setInterval(() => this.now.set(Date.now()), 1000);
+  }
+
+  ngOnDestroy(): void {
+    this.socket?.disconnect();
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    if (this.tickTimer) clearInterval(this.tickTimer);
+    const qr = this.qrUrl();
+    if (qr) URL.revokeObjectURL(qr);
+  }
+
+  canManage(): boolean {
+    return ['owner', 'manager'].includes(this.auth.currentUser?.role ?? 'owner');
+  }
+
+  // ---- live data ----
+  private refresh(): void {
+    this.api.live(this.queueId).subscribe({
+      next: (s) => this.snap.set(s),
+      error: (err) => this.error.set(errorText(err, 'Could not load the queue.')),
+    });
+    this.loadMissed();
+  }
+
+  private loadMissed(): void {
+    this.api.history(this.queueId, 'skipped,no_show', 20).subscribe({
+      next: (r) => {
+        const today = new Date().toDateString();
+        this.missed.set((r.items ?? []).filter((e) => new Date(e.joinedAt).toDateString() === today));
+      },
+      error: () => {},
+    });
+  }
+
+  private connectSocket(): void {
+    const token = this.auth.accessToken;
+    if (!token) return;
+    const socket = this.api.connect(token);
+    this.socket = socket;
+    socket.on('connect', () => {
+      this.connected.set(true);
+      socket.emit('queue:subscribe', { queueId: this.queueId }, (ack: { ok: boolean }) => {
+        if (!ack?.ok) this.connected.set(false);
+      });
+      this.refresh();
+    });
+    socket.on('queue:snapshot', (s: QueueSnapshot) => {
+      const before = this.snap();
+      this.snap.set(s);
+      // a skipped / no-show entry left the active lists: refresh the "missed" list
+      const activeBefore = before ? before.called.length + before.serving.length : 0;
+      if (activeBefore > s.called.length + s.serving.length || this.missed().length) this.loadMissed();
+    });
+    socket.on('disconnect', (reason) => {
+      this.connected.set(false);
+      // The server drops the socket when the access token expires: refresh it and reconnect.
+      if (reason === 'io server disconnect') this.reconnectWithFreshToken();
+    });
+    socket.on('connect_error', () => {
+      this.connected.set(false);
+      this.reconnectWithFreshToken();
+    });
+  }
+
+  private reconnecting = false;
+  private reconnectWithFreshToken(): void {
+    if (this.reconnecting || !this.socket) return;
+    this.reconnecting = true;
+    this.auth.refreshToken().subscribe((r) => {
+      this.reconnecting = false;
+      if (!r?.accessToken || !this.socket) return;
+      this.socket.auth = { accessToken: r.accessToken };
+      if (!this.socket.connected) this.socket.connect();
+    });
+  }
+
+  // ---- actions ----
+  private run(obs: ReturnType<ConsoleApiService['act']>, after?: () => void): void {
+    this.busy.set(true);
+    this.error.set(null);
+    obs.subscribe({
+      next: () => {
+        this.busy.set(false);
+        after?.();
+        if (!this.connected()) this.refresh(); // socket would have pushed it
+      },
+      error: (err) => {
+        this.busy.set(false);
+        this.error.set(errorText(err));
+        this.refresh();
+      },
+    });
+  }
+
+  callNext(): void {
+    this.run(this.api.callNext(this.queueId, this.resourceId || undefined));
+  }
+
+  act(id: string, action: EntryAction, body: Record<string, unknown> = {}): void {
+    this.run(this.api.act(id, action, body), action === 'restore' ? () => this.loadMissed() : undefined);
+  }
+
+  cancelEntry(id: string, code: string): void {
+    if (confirm(`Cancel ${code}? They will be told their token was cancelled.`)) this.act(id, 'cancel');
+  }
+
+  deleteEntry(id: string, code: string): void {
+    if (confirm(`Delete ${code} and remove this customer's name and contact details? This cannot be undone.`)) {
+      this.run(this.api.deleteEntry(id));
+    }
+  }
+
+  toggleJoins(s: QueueSnapshot): void {
+    this.run(this.api.updateQueue(this.queueId, { acceptingJoins: !s.queue.acceptingJoins }), () => this.refresh());
+  }
+
+  toggleResource(id: string, isActive: boolean): void {
+    this.run(this.api.setResourceAvailability(id, isActive));
+  }
+
+  // ---- add customer ----
+  openAdd(): void {
+    this.addForm = this.blankAdd();
+    this.added.set(null);
+    this.addError.set(null);
+    this.adding.set(true);
+  }
+
+  closeAdd(): void {
+    this.adding.set(false);
+    this.added.set(null);
+  }
+
+  addCustomer(): void {
+    const f = this.addForm;
+    if (!f.name.trim()) return;
+    if (this.config()?.phoneMode === 'required' && !f.phone.trim()) {
+      this.addError.set('A mobile number is required for this queue.');
+      return;
+    }
+    if (this.config()?.askService && this.services().length && !f.serviceId) {
+      this.addError.set('Please choose a service.');
+      return;
+    }
+    this.busy.set(true);
+    this.addError.set(null);
+    this.api
+      .addCustomer(this.queueId, {
+        name: f.name.trim(),
+        phone: f.phone.trim() || undefined,
+        partySize: this.config()?.askPartySize ? Number(f.partySize) || 1 : undefined,
+        serviceId: f.serviceId || undefined,
+        priority: f.priority ? 1 : undefined,
+        notes: f.notes.trim() || undefined,
+      })
+      .subscribe({
+        next: (r: any) => {
+          this.busy.set(false);
+          this.added.set({
+            code: r.entry?.displayCode ?? '',
+            url: r.entryUrl,
+            position: r.position,
+            duplicate: !!r.possibleDuplicate,
+          });
+          if (!this.connected()) this.refresh();
+        },
+        error: (err) => {
+          this.busy.set(false);
+          this.addError.set(errorText(err, 'Could not add the customer.'));
+        },
+      });
+  }
+
+  private blankAdd() {
+    return { name: '', phone: '', partySize: 1, serviceId: '', priority: false, notes: '' };
+  }
+
+  // ---- helpers ----
+  copy(text: string): void {
+    if (!text) return;
+    navigator.clipboard?.writeText(text).then(() => {
+      this.copied.set(true);
+      setTimeout(() => this.copied.set(false), 1500);
+    });
+  }
+
+  resourceLabel(plural = false): string {
+    const type = this.snap()?.resources[0]?.type ?? 'counter';
+    const label = type === 'table' ? 'table' : type === 'provider' ? 'staff member' : 'counter';
+    if (!plural) return label;
+    return type === 'table' ? 'Tables' : type === 'provider' ? 'Staff' : 'Counters';
+  }
+
+  mins(v: number | null | undefined): string {
+    if (v === null || v === undefined) return '–';
+    return v < 1 ? '<1 min' : `${Math.round(v)} min`;
+  }
+
+  ago(iso: string | null): string {
+    if (!iso) return '';
+    const s = Math.max(0, Math.floor((this.now() - new Date(iso).getTime()) / 1000));
+    if (s < 60) return 'just now';
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m} min ago`;
+    return `${Math.floor(m / 60)} h ${m % 60} min ago`;
+  }
+
+  graceLeft(deadline: string | null): string | null {
+    if (!deadline) return null;
+    const s = Math.floor((new Date(deadline).getTime() - this.now()) / 1000);
+    if (s <= 0) return null;
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }
+}
