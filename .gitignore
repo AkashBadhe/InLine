@@ -57,3 +57,12 @@ apps/web/connect.lock
 apps/web/libpeerconnection.log
 apps/web/testem.log
 apps/web/typings/
+
+# Terraform (state and plans contain secrets)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+terraform.tfstate.d/
+infra/terraform/environments/*.secrets.tfvars
+crash.log

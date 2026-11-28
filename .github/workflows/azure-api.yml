@@ -1,0 +1,83 @@
+name: Deploy API to Azure App Service
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, dev]
+    paths:
+      - 'apps/api/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'tsconfig.json'
+      - '.github/workflows/azure-api.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-api-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    env:
+      API_APP_PATH: apps/api
+      PACKAGE_PATH: ./.azure/api-package
+      PACKAGE_ZIP: ./.azure/api-package.zip
+
+    steps:
+      # main and dev both deploy to DEV until uat/prod exist
+      - name: Resolve environment
+        id: env
+        shell: bash
+        env:
+          APP_NAME_DEV: ${{ secrets.AZURE_API_APP_NAME_DEV }}
+          PROFILE_DEV: ${{ secrets.AZURE_API_PUBLISH_PROFILE_DEV }}
+        run: |
+          case "${{ github.ref_name }}" in
+            main|dev) ENVIRONMENT=dev ;;
+            *) echo "Unsupported branch: ${{ github.ref_name }}"; exit 1 ;;
+          esac
+          if [[ -z "$APP_NAME_DEV" || -z "$PROFILE_DEV" ]]; then
+            echo "Missing secrets AZURE_API_APP_NAME_DEV / AZURE_API_PUBLISH_PROFILE_DEV"; exit 1
+          fi
+          echo "environment=$ENVIRONMENT" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Unit tests
+        run: pnpm --filter api test
+
+      - name: Build API
+        run: pnpm --filter api build
+
+      - name: Prepare deployment package
+        shell: bash
+        run: |
+          rm -rf "$PACKAGE_PATH" "$PACKAGE_ZIP"
+          mkdir -p "$PACKAGE_PATH"
+          cp -r "$API_APP_PATH/dist" "$PACKAGE_PATH/dist"
+          cp "$API_APP_PATH/package.json" "$PACKAGE_PATH/package.json"
+          cd "$PACKAGE_PATH"
+          npm install --omit=dev --no-audit --no-fund
+          zip -qr ../api-package.zip .
+
+      - name: Deploy to Azure Web App (DEV)
+        if: steps.env.outputs.environment == 'dev'
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ secrets.AZURE_API_APP_NAME_DEV }}
+          publish-profile: ${{ secrets.AZURE_API_PUBLISH_PROFILE_DEV }}
+          package: ${{ env.PACKAGE_ZIP }}

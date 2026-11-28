@@ -1,0 +1,80 @@
+name: Deploy Web to Azure Static Web Apps
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, dev]
+    paths:
+      - 'apps/web/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/azure-web.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-web-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      # main and dev both deploy to DEV until uat/prod exist
+      - name: Resolve environment
+        id: env
+        shell: bash
+        env:
+          API_BASE_URL_DEV: ${{ secrets.AZURE_API_BASE_URL_DEV }}
+          SWA_TOKEN_DEV: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN_DEV }}
+        run: |
+          case "${{ github.ref_name }}" in
+            main|dev) API_BASE_URL="$API_BASE_URL_DEV"; SWA_TOKEN="$SWA_TOKEN_DEV" ;;
+            *) echo "Unsupported branch: ${{ github.ref_name }}"; exit 1 ;;
+          esac
+          if [[ -z "$API_BASE_URL" || -z "$SWA_TOKEN" ]]; then
+            echo "Missing secrets AZURE_API_BASE_URL_DEV / AZURE_STATIC_WEB_APPS_API_TOKEN_DEV"; exit 1
+          fi
+          echo "::add-mask::$SWA_TOKEN"
+          echo "api_base_url=${API_BASE_URL%/}" >> "$GITHUB_OUTPUT"
+          echo "swa_token=$SWA_TOKEN" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+
+      # The web app talks to the API on its own domain in Azure (not /api on the same host).
+      - name: Point the web app at the Azure API
+        shell: bash
+        run: |
+          cat > apps/web/src/environments/environment.prod.ts <<EOF
+          export const environment = {
+            production: true,
+            apiUrl: '${{ steps.env.outputs.api_base_url }}/api',
+            oauth: {
+              googleUrl: '${{ steps.env.outputs.api_base_url }}/api/auth/google',
+            },
+          };
+          EOF
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Angular app
+        run: pnpm --filter web build:prod
+
+      - name: Deploy via SWA CLI
+        shell: bash
+        run: |
+          DEPLOY_PATH=apps/web/dist/web
+          [ -d "$DEPLOY_PATH/browser" ] && DEPLOY_PATH="$DEPLOY_PATH/browser"
+          npx --yes @azure/static-web-apps-cli deploy "$DEPLOY_PATH" \
+            --deployment-token "${{ steps.env.outputs.swa_token }}" \
+            --env production
